@@ -121,7 +121,7 @@ def generate_days(events, output_directory, beginning_day, ending_day=None):
             json={"model": MODEL, "messages": [
                 {"role": "system", "content": prompt["system"]},
                 {"role": "user", "content": enriched_prompt},
-            ], "stream": False, "format": "json", 'think': True,
+            ], "stream": False, "format": "json", 'think': False,
                   "options": {"num_ctx": CONTEXT_TOKENS, "num_predict": OUTPUT_TOKENS}},
             timeout=600,
         )

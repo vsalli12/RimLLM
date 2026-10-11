@@ -34,7 +34,7 @@ class EnemyAnonymityTests(unittest.TestCase):
         self.assertNotIn("Diver", text)
         self.assertNotIn("secret plans", text)
         self.assertIn("Chaz was injured by enemy 1", text)
-        self.assertIn("involving enemy 2", text)
+        self.assertIn("started attacking enemy 2", text)
         self.assertIn("Yesterday: enemy 1 attacked Chaz.", text)
         self.assertEqual(session["source_end_sequence"], 6)
         self.assertEqual(session["event_count"], 6)

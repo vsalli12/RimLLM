@@ -90,6 +90,90 @@ COMBAT_EVENTS = {"pawn.injured", "pawn.downed", "pawn.died"}
 LEGACY_ANIMALS = {"rat", "cougar", "tortoise", "hare", "warg", "yorkshire terrier"}
 BACKGROUND_THOUGHTS = {"NewColonyOptimism", "Expectations", "NeedComfort", "NeedJoy", "Recluse"}
 TRANSIENT_CONDITIONS = {"AlcoholHigh", "AlcoholTolerance"}
+# Activity and optional target connector. Job assignments are not completed outcomes.
+JOB_DESCRIPTIONS = {
+    "AttackStatic": ("attacking", ""),
+    "AttackMelee": ("attacking in melee", "against"),
+    "Ignite": ("setting fire", "to"),
+    "BeatFire": ("beating out fires", "at"),
+    "ExtinguishFiresNearby": ("extinguishing nearby fires", "near"),
+    "DoBill": ("working at a production station", "at"),
+    "Research": ("researching", "at"),
+    "Mine": ("mining", ""),
+    "FinishFrame": ("constructing", ""),
+    "PlaceNoCostFrame": ("placing a construction frame", "for"),
+    "BuildRoof": ("building a roof", "over"),
+    "Deconstruct": ("dismantling", ""),
+    "Clean": ("cleaning", ""),
+    "Repair": ("repairing", ""),
+    "FixBrokenDownBuilding": ("repairing a broken building", "at"),
+    "Uninstall": ("uninstalling", ""),
+    "Refuel": ("refueling", ""),
+    "Harvest": ("harvesting", ""),
+    "HarvestDesignated": ("harvesting", ""),
+    "CutPlant": ("cutting plants", "at"),
+    "CutPlantDesignated": ("cutting plants", "at"),
+    "Sow": ("sowing crops", "at"),
+    "HaulToCell": ("hauling to storage", "items:"),
+    "HaulToContainer": ("hauling to a container", "items:"),
+    "HaulToInventory": ("taking items into inventory", "items:"),
+    "TakeInventory": ("taking items into inventory", "items:"),
+    "HaulToPortal": ("hauling to a portal", "items:"),
+    "Ingest": ("eating or drinking", ""),
+    "Wear": ("putting on clothing", "items:"),
+    "Equip": ("equipping", ""),
+    "RemoveApparel": ("removing clothing", "items:"),
+    "ForceTargetWear": ("dressing another person", "target:"),
+    "LayDown": ("lying down", "at"),
+    "LayDownAwake": ("resting while awake", "at"),
+    "Carried": ("being carried", "by"),
+    "Rescue": ("rescuing", ""),
+    "Capture": ("capturing", ""),
+    "Kidnap": ("kidnapping", ""),
+    "CarryDownedPawnDrafted": ("carrying a downed person", "target:"),
+    "CarryToCryptosleepCasket": ("carrying someone to a cryptosleep casket", "target:"),
+    "CarryToEntityHolder": ("carrying an entity to containment", "target:"),
+    "EscortPrisonerToBed": ("escorting a prisoner to bed", "target:"),
+    "TendPatient": ("tending", ""),
+    "FeedPatient": ("feeding a patient", "target:"),
+    "DeliverFood": ("delivering food", "target:"),
+    "PrisonerAttemptRecruit": ("trying to recruit a prisoner", "target:"),
+    "PrisonerEnslave": ("trying to enslave a prisoner", "target:"),
+    "SlaveSuppress": ("suppressing a slave", "target:"),
+    "Hunt": ("hunting", ""),
+    "Slaughter": ("slaughtering", ""),
+    "Strip": ("stripping clothing and equipment", "from"),
+    "Steal": ("stealing", ""),
+    "TradeWithPawn": ("trading", "with"),
+    "Insult": ("insulting", ""),
+    "FollowClose": ("following closely", "target:"),
+    "Flee": ("fleeing", "from"),
+    "FleeAndCower": ("fleeing and cowering", "from"),
+    "Wait": ("waiting", "near"),
+    "Wait_Downed": ("lying incapacitated", "near"),
+    "StandAndStare": ("standing and staring", "at"),
+    "GoForWalk": ("going for a walk", "near"),
+    "GoSwimming": ("swimming", "at"),
+    "Skygaze": ("gazing at the sky", "near"),
+    "Meditate": ("meditating", "at"),
+    "Pray": ("praying", "at"),
+    "Reading": ("reading", ""),
+    "SocialRelax": ("relaxing socially", "at"),
+    "Play_Hoopstone": ("playing hoopstone", "at"),
+    "Play_Horseshoes": ("playing horseshoes", "at"),
+    "GiveSpeech": ("giving a speech", "at"),
+    "SpectateCeremony": ("watching a ceremony", "at"),
+    "DeliverToAltar": ("delivering an offering to an altar", "target:"),
+    "Sacrifice": ("performing a sacrifice", "target:"),
+    "Vomit": ("vomiting", "near"),
+    "Open": ("opening", ""),
+    "RemoveFloor": ("removing flooring", "at"),
+    "Hack": ("hacking", ""),
+    "StudyInteract": ("studying", ""),
+    "InvestigateMonolith": ("investigating a monolith", "target:"),
+    "ActivateMonolith": ("activating a monolith", "target:"),
+    "EnterPortal": ("entering a portal", "target:"),
+}
 
 
 def human_time(ticks):
@@ -351,10 +435,10 @@ class Event:
                 return ""  # Gaps between jobs add little narrative information.
             if job.get("def", "").replace(" ", "") in SKIPPED_JOBS:
                 return ""
-            activity = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", job.get("def", "unknown work"))
             target = job.get("target_a") or {}
             target_name = target.get("label")
-            return f"{subject} {'was doing' if self.data.get('initial_observation') else 'started'} {activity}" + (f" involving {plain(target_name)}" if target_name else "") + "."
+            activity = readable_job(job.get("def", "unknown work"), target_name)
+            return f"{subject} {'was observed' if self.data.get('initial_observation') else 'started'} {activity}."
         if kind == "colony.letter":
             text = plain(self.data.get("text", ""))
             text = re.sub(r"Threat points used:.*", "", text)
@@ -423,6 +507,16 @@ def readable_identifier(value):
     text = plain(str(value)).replace("_", " ")
     text = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1 \2", text)
     return re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text).lower()
+
+
+def readable_job(identifier, target=None):
+    """Translate known jobs; keep unfamiliar mod jobs readable without guessing."""
+    activity, connector = JOB_DESCRIPTIONS.get(
+        identifier.replace(" ", ""),
+        (f"an activity ({readable_identifier(identifier)})", "involving"))
+    if target:
+        activity += " " + (connector + " " if connector else "") + plain(target)
+    return activity
 
 
 def name_index(events):
@@ -501,7 +595,7 @@ def condition_change(previous, current, name):
     before, after = health(previous), health(current)
     for heading, changes, states in (
             ("new health conditions", after.keys() - before.keys(), after),
-            ("conditions no longer recorded", before.keys() - after.keys(), before)):
+            ("condition healed", before.keys() - after.keys(), before)):
         labels = []
         for kind, part in sorted(changes, key=str):
             label = states[(kind, part)].get("label")
@@ -770,13 +864,13 @@ def merged_event_lines(events):
                     if target and plain(target) not in targets:
                         targets.append(plain(target))
                 names = ", ".join(workers[:-1]) + " and " + workers[-1] if len(workers) > 1 else workers[0]
-                activity = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", entry[1])
-                target_text = " involving " + ", ".join(targets[:5]) if targets else ""
+                target_text = ", ".join(targets[:5])
                 if len(targets) > 5:
                     target_text += ", etc."
-                verb = "were observed doing" if entry[2] else "started"
+                activity = readable_job(entry[1], target_text)
+                verb = "were observed" if entry[2] else "started"
                 count = "observations" if entry[2] else "job starts"
-                line = f"- Around {entry[0]}: {names} {verb} {activity}{target_text} ({len(group)} {count})."
+                line = f"- Around {entry[0]}: {names} {verb} {activity} ({len(group)} {count})."
         if line:
             lines.append(line)
     return lines

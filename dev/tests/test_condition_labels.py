@@ -10,7 +10,7 @@ class ConditionLabelsTests(unittest.TestCase):
         self.assertIn("McDonald: new health conditions: toxic buildup (initial)", result)
         self.assertNotIn("ToxicBuildup", result)
         self.assertNotIn("<color", result)
-        self.assertIn("conditions no longer recorded: toxic buildup (initial)", condition_change(after, before, "McDonald"))
+        self.assertIn("condition healed: toxic buildup (initial)", condition_change(after, before, "McDonald"))
 
     def test_fallback_splits_ids_without_changing_comparison(self):
         before = {"health": []}

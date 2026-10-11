@@ -35,7 +35,7 @@ For example:
 - "started Rescue involving Jenkins" → "went to rescue Jenkins"
 - "started Tend Patient involving Jenkins" → "tended Jenkins"
 - "started Fix Broken Down Building" → "worked on repairing the broken building"
-- "conditions no longer recorded: Cut..." → state only that the recorded injury was no longer present/recorded; do not invent healing methods or symptoms
+- "condition healed: Cut..." → state that the recorded injury healed; do not invent healing methods or symptoms
 
 Collapse repeated telemetry into meaningful episodes. If the same person performs the same or closely related action many times in succession, describe the overall activity once rather than listing each logged action. Changes in target can be grouped when they clearly belong to the same continuous activity.
 
@@ -250,7 +250,7 @@ def LLM_Pass(user_prompt, system_prompt, json_output=False):
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt}
         ],
-        'think': True,
+        'think': False,
         "stream": False,
         "options": {"num_ctx": 16384, "num_predict": 12000},
     }

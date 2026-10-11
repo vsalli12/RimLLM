@@ -19,7 +19,7 @@ class PromptTests(unittest.TestCase):
         first, second = [s['prompt']['user'] for s in doc['sessions']]
         self.assertIsInstance(first, str)
         self.assertIn('Childhood: story writer', first)
-        self.assertIn('Oaks started Mine', first)
+        self.assertIn('Oaks started mining', first)
         self.assertNotIn('Oaks', second)
         self.assertIn('No final Diary carrier', second)
 

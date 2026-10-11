@@ -55,7 +55,7 @@ class IncidentTests(unittest.TestCase):
         text = prompt(records)
         self.assertIn('Erick — RAIDER; faction: Gas Gang; DEAD', text)
         self.assertIn('Trader — OUTSIDER', text)
-        self.assertIn('Erick [RAIDER] started Ignite', text)
+        self.assertIn('Erick [RAIDER] started setting fire', text)
         self.assertIn('DEATH: Erick [RAIDER] died', text)
         self.assertLess(text.index('Raid: Gas Gang'), text.index('Other events'))
 
