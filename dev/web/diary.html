@@ -1,67 +1,67 @@
 <!doctype html>
 <html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RimLLM · Diary</title>
-<style>
-  :root { color-scheme: light; }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: #ece7dc; color: #332e26; font-family: Georgia, serif; }
-  header { max-width: 850px; margin: 38px auto 24px; padding: 0 24px; }
-  .brand { font: 12px system-ui, sans-serif; letter-spacing: .2em; text-transform: uppercase; color: #756650; }
-  h1 { font-size: 36px; font-weight: normal; margin: 10px 0 24px; }
-  .controls, nav { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-  label, button, select, #position, #status { font: 14px system-ui, sans-serif; }
-  select, button { background: #faf7ef; color: inherit; border: 1px solid #c9bfad; border-radius: 5px; padding: 10px 12px; }
-  select { max-width: 100%; }
-  button { cursor: pointer; }
-  button:hover:enabled { background: #e6ddca; }
-  button:disabled { opacity: .4; cursor: default; }
-  :focus-visible { outline: 2px solid #80643e; outline-offset: 3px; }
-  main { max-width: 802px; margin: 0 auto 48px; background: #fffaf0; padding: 42px 64px; border: 1px solid #d9cfbb; box-shadow: 0 8px 30px #40321e0a; }
-  nav { border-bottom: 1px solid #e4dac7; padding-bottom: 24px; }
-  #position { margin-left: auto; color: #7a6e5b; }
-  h2 { font-size: 30px; font-weight: normal; margin: 36px 0 24px; }
-  #text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 19px; line-height: 1.85; }
-  #signature { text-align: right; font-size: 19px; font-style: italic; overflow-wrap: anywhere; }
-  #scribble { display: block; max-width: 100%; height: auto; margin: 32px auto 0; mix-blend-mode: multiply; }
-  #scribble[hidden] { display: none; }
-  #status { color: #756650; line-height: 1.6; }
-  @media (max-width: 600px) { main { margin: 0 12px 24px; padding: 24px; } header { margin-top: 24px; } #text { font-size: 18px; } }
-</style>
-<link rel="stylesheet" href="/theme.css">
-<script src="/theme.js"></script>
-<header>
-  <div class="brand">RimLLM</div>
-  <h1>The colony diary</h1>
-  <div class="controls">
-    <label for="diary">Diary</label><select id="diary" aria-label="Story"></select>
-    <button id="refresh">Refresh</button>
-    <button type="button" id="theme-toggle">Night mode</button>
-    <a href="/">Settings</a>
-  </div>
-</header>
-<main>
-  <nav aria-label="Diary pages">
-    <button id="previous" disabled>← Previous</button>
-    <label for="day">Page</label><select id="day" disabled></select>
-    <button id="next" disabled>Next →</button>
-    <span id="position"></span>
-  </nav>
-  <p id="status" role="status">Loading diary…</p>
-  <article><h2 id="heading"></h2><div id="text"></div><p id="signature" hidden></p><img id="scribble" hidden alt=""></article>
-</main>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Diary &middot; RimLLM</title>
+  <link rel="stylesheet" href="/theme.css">
+  <script src="/theme.js"></script>
+</head>
+<body class="reader">
+  <header class="masthead">
+    <div class="shell masthead-inner">
+      <span class="wordmark">RimLLM</span>
+      <h1>Diary</h1>
+      <div class="masthead-actions">
+        <nav class="site-nav" aria-label="Main">
+          <a href="/" id="generator-link">Generator</a>
+          <a href="/diary" id="diary-link" aria-current="page">Diary</a>
+        </nav>
+        <button type="button" class="quiet" id="theme-toggle">Day mode</button>
+      </div>
+    </div>
+  </header>
+  <main class="shell">
+    <div class="reader-controls">
+      <select id="diary" aria-label="Diary" disabled><option>Choose a diary</option></select>
+      <button type="button" class="quiet" id="refresh">Refresh</button>
+    </div>
+    <div class="reader-panel">
+      <nav class="page-nav" aria-label="Diary pages">
+        <button type="button" class="quiet" id="previous" disabled>Previous</button>
+        <select id="day" aria-label="Page" disabled><option>Page</option></select>
+        <button type="button" class="quiet" id="next" disabled>Next</button>
+        <span id="position"></span>
+      </nav>
+      <p class="feedback" id="status" role="status">Loading diary&hellip;</p>
+      <article hidden>
+        <h2 id="heading"></h2>
+        <div id="text"></div>
+        <p id="signature" hidden></p>
+        <img id="scribble" hidden alt="">
+      </article>
+    </div>
+  </main>
+  <div class="generation-progress" id="generation-progress" role="status"></div>
+<script src="/generation-progress.js"></script>
 <script>
   const element = id => document.getElementById(id);
+  if (location.pathname === '/') {
+    element('generator-link').hidden = true;
+    element('diary-link').href = '/';
+  } else {
+    refreshGeneration();
+  }
   let diaries = [], page = 0;
   const selected = () => diaries[Number(element('diary').value)];
-  const pageLabel = entry => entry.kind === 'prologue' ? 'Prologue' : `Day ${entry.day}${entry.page_title ? ' — ' + entry.page_title : ''}`;
+  const pageLabel = entry => entry.kind === 'prologue' ? 'Prologue' : `Day ${entry.day}${entry.page_title ? ': ' + entry.page_title : ''}`;
   function showPage() {
     const entries = selected()?.entries || [];
     const entry = entries[page];
+    document.querySelector('article').hidden = !entry;
     element('heading').textContent = entry ? pageLabel(entry) : '';
     element('text').textContent = entry?.text || '';
-    element('signature').textContent = entry?.narrator_name ? `-${entry.narrator_name}` : '';
+    element('signature').textContent = entry?.narrator_name ? `— ${entry.narrator_name}` : '';
     element('signature').hidden = !entry?.narrator_name;
     const scribble = element('scribble');
     scribble.hidden = true;
@@ -99,10 +99,10 @@
       }));
       element('diary').disabled = !diaries.length;
       element('diary').value = String(Math.max(0, diaries.findIndex(diary => diary.game === old?.game && diary.timeline === old?.timeline)));
-      element('status').textContent = diaries.length ? '' : 'No entries yet. Run generate_chronicles.py, then refresh.';
+      element('status').textContent = diaries.length ? '' : 'No diary entries yet.';
       chooseDiary(savedDay);
     } catch (error) {
-      element('status').textContent = 'Could not load entries. Check that host_frontend.py is running, then refresh.';
+      element('status').textContent = 'Could not load entries. Try refreshing.';
     } finally { element('refresh').disabled = false; }
   }
   element('diary').onchange = () => chooseDiary();
@@ -112,4 +112,5 @@
   element('refresh').onclick = refresh;
   refresh();
 </script>
+</body>
 </html>

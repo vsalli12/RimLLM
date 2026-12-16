@@ -90,7 +90,7 @@ def load_diaries():
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path in ("/theme.css", "/theme.js", "/web/theme.css", "/web/theme.js"):
+        if self.path in ("/theme.css", "/theme.js", "/web/theme.css", "/web/theme.js", "/generation-progress.js"):
             asset = self.path.rsplit("/", 1)[-1]
             body = (DIRECTORY / "web" / asset).read_bytes()
             content_type = "text/css; charset=utf-8" if self.path.endswith('.css') else "text/javascript; charset=utf-8"

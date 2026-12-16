@@ -2,7 +2,7 @@
   const key = 'RimLLM-theme';
   let saved;
   try { saved = localStorage.getItem(key); } catch (_) {}
-  let dark = saved === 'dark' || (!saved && matchMedia('(prefers-color-scheme: dark)').matches);
+  let dark = saved !== 'light';
   function apply() {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     const button = document.getElementById('theme-toggle');
@@ -22,6 +22,6 @@
     });
   });
   addEventListener('storage', event => {
-    if (event.key === key) { dark = event.newValue === 'dark'; apply(); }
+    if (event.key === key || event.key === null) { dark = event.newValue !== 'light'; apply(); }
   });
 })();

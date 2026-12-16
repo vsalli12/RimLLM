@@ -29,7 +29,10 @@ def parse_story(content, day=None):
         )
     bits = story.get("story_bits")
     if not isinstance(bits, list) or any(not isinstance(b, (str, dict)) for b in bits):
-        raise ValueError("Response needs a story_bits list of strings or summary objects")
+        print("No story bits found; continuing with chronicle only")
+        bits = []
+        story["story_bits"] = bits
+        #raise ValueError("Response needs a story_bits list of strings or summary objects")
     for bit in bits:
         if isinstance(bit, dict) and not isinstance(bit.get("summary"), str):
             raise ValueError("Each story-bit object needs a summary string")

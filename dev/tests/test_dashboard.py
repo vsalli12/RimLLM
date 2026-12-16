@@ -53,15 +53,30 @@ class DashboardTests(unittest.TestCase):
                         post('/api/settings', saved, 'http://elsewhere')
                     self.assertEqual(error.exception.code, 403)
                     launch.return_value.poll.return_value = None
+                    progress = Path(folder) / main.PROGRESS_FILENAME
+                    progress.write_text('{"day": 7, "last_day": 9}')
                     with post('/api/generate', {}) as response:
                         self.assertEqual(response.status, 202)
                     self.assertEqual(json.loads((Path(folder)/'generation_settings.json').read_text()), saved)
+                    self.assertFalse(progress.exists())
+                    self.assertEqual(launch.call_args.args[0][-2:], ['--progress-file', str(progress)])
+                    with patch('main.service_status', side_effect=lambda item: (item[0], {'online': False})):
+                        self.assertNotIn('progress', json.load(urlopen(base+'/api/status'))['generation'])
+                        progress.write_text('{"day": 1, "last_day": 9}')
+                        job = json.load(urlopen(base+'/api/status'))['generation']
+                        self.assertEqual(job['progress'], {'day': 1, 'last_day': 9})
+                        self.assertEqual(json.load(urlopen(base+'/api/generation')), job)
+                        launch.return_value.poll.return_value = 0
+                        job = json.load(urlopen(base+'/api/generation'))
+                        self.assertEqual(job, {'running': False, 'exit_code': 0})
+                        launch.return_value.poll.return_value = None
                     with self.assertRaises(HTTPError) as error:
                         post('/api/generate', {})
                     self.assertEqual(error.exception.code, 409)
                     self.assertEqual(launch.call_count, 1)
-                self.assertIn(b'Your colony', urlopen(base+'/').read())
-                self.assertIn(b'<html', urlopen(base+'/diary').read())
+                self.assertIn(b'<form id="settings">', urlopen(base+'/').read())
+                self.assertIn(b'id="generation-progress"', urlopen(base+'/diary').read())
+                self.assertIn(b'/api/generation', urlopen(base+'/generation-progress.js').read())
                 self.assertIsInstance(json.load(urlopen(base+'/diaries')), list)
             finally:
                 server.shutdown()

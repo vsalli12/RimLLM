@@ -1,5 +1,6 @@
 """Generate consecutive daily chronicles. Edit the settings below, then run this file."""
 import argparse
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -58,20 +59,19 @@ def illustrate_entry(path):
               f"Retry with image_generation.py on {path}", flush=True)
 
 
-def generate_days(events, output_directory, beginning_day, ending_day=None):
+def generate_days(events, output_directory, beginning_day, ending_day=None, *, report_progress=None):
     if beginning_day < 1:
         raise ValueError("BEGINNING_DAY must be at least 1")
     output_directory = Path(output_directory)
     output_directory.mkdir(parents=True, exist_ok=True)
     memory_path = output_directory / "story_memory.json"
-    day = beginning_day
-    while any(e.get("game_day") == day for e in events):
-
-        if ending_day is not None and day > ending_day:
-            print(f"Stopping at day {day} because ENDING_DAY={ending_day}.", flush=True)
-            break
-
-        
+    recorded_days = {event.get("game_day") for event in events}
+    stop_day = beginning_day
+    while stop_day in recorded_days and (ending_day is None or stop_day <= ending_day):
+        stop_day += 1
+    for day in range(beginning_day, stop_day):
+        if report_progress is not None:
+            report_progress(day, stop_day - 1)
         stem = output_directory / f"day{day:03d}"
         day_events = (e for e in events if e.get("game_day") == day)
         stem.with_suffix(".raw_event_log.txt").write_text(
@@ -83,14 +83,12 @@ def generate_days(events, output_directory, beginning_day, ending_day=None):
         if stem.with_suffix(".json").exists() and not FORCE_GENERATE_NEW:
             print(f"Skipping day {day}: {stem.with_suffix('.json')} already exists.", flush=True)
             illustrate_entry(stem.with_suffix(".json"))
-            day += 1
             continue
 
         document = build_document(events, day=day, memory=load_memory(memory_path),
                                   backstory_cache=BACKSTORY_CACHE)
         if not document["sessions"]:
             print(f"Skipping day {day}: no events were recorded while the diary was carried.", flush=True)
-            day += 1
             continue
         if len(document["sessions"]) != 1:
             raise ValueError("Expected one selected timeline")
@@ -152,15 +150,27 @@ def generate_days(events, output_directory, beginning_day, ending_day=None):
         save_story(story, session, day, memory_path)
         print(f"Saved {stem.with_suffix('.txt')}", flush=True)
         illustrate_entry(stem.with_suffix(".json"))
-        day += 1
-    print(f"Stopped: no recorded entries for day {day}.", flush=True)
-    return day
+    if stop_day in recorded_days:
+        print(f"Stopping at day {stop_day} because ENDING_DAY={ending_day}.", flush=True)
+    else:
+        print(f"Stopped: no recorded entries for day {stop_day}.", flush=True)
+    return stop_day
+
+
+def write_progress(path, day, last_day):
+    temporary = path.with_suffix(".tmp")
+    try:
+        temporary.write_text(json.dumps({"day": day, "last_day": last_day}), encoding="utf-8")
+        temporary.replace(path)
+    except OSError as error:
+        print(f"Could not update dashboard progress: {error}", flush=True)
 
 
 def main():
     global GAME_ID, MODEL, CONTEXT_TOKENS, OUTPUT_TOKENS, FORCE_GENERATE_NEW, GENERATE_SCRIBBLES
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--settings', type=Path, help='Settings JSON saved by the dashboard')
+    parser.add_argument('--progress-file', type=Path, help='Report the active day to the dashboard')
     parser.add_argument('--beginning-day', type=int, default=BEGINNING_DAY)
     args = parser.parse_args()
     ending_day = ENDING_DAY
@@ -188,7 +198,8 @@ def main():
     book = ensure_book(timeline, output)
     generate_prologue(book, output, model=MODEL, url=OLLAMA_URL,
                       context_tokens=CONTEXT_TOKENS, output_tokens=OUTPUT_TOKENS)
-    generate_days(timeline, output, args.beginning_day, ending_day)
+    report_progress = partial(write_progress, args.progress_file) if args.progress_file else None
+    generate_days(timeline, output, args.beginning_day, ending_day, report_progress=report_progress)
 
 
 if __name__ == "__main__":

@@ -59,9 +59,11 @@ class GenerateChroniclesTests(unittest.TestCase):
     def test_stops_at_gap_and_passes_memory_to_next_day(self):
         reply = Mock()
         reply.json.return_value = {"message": {"content": json.dumps({"chronicle": "Our diary.", "story_bits": ["We welcomed a visitor."]})}}
+        progress = Mock()
         with tempfile.TemporaryDirectory() as folder, patch("generate_chronicles.requests.post", return_value=reply) as post, contextlib.redirect_stdout(io.StringIO()):
-            stop = generate_days([event(1, 1), event(2, 2), event(4, 3)], folder, 1)
+            stop = generate_days([event(1, 1), event(2, 2), event(4, 3)], folder, 1, report_progress=progress)
             self.assertEqual(stop, 3)
+            self.assertEqual([call.args for call in progress.call_args_list], [(1, 2), (2, 2)])
             self.assertEqual(post.call_count, 2)
             self.assertEqual(self.cleanup.call_count, 2)
             sent = post.call_args_list[0].kwargs['json']['messages'][1]['content']

@@ -22,6 +22,7 @@ SERVICES = {
 }
 LOCK = threading.Lock()
 generation = None
+PROGRESS_FILENAME = "generation_progress.json"
 
 
 def service_status(item):
@@ -35,6 +36,18 @@ def service_status(item):
         return name, result
     except (OSError, ValueError, KeyError, TypeError):
         return name, {"online": False}
+
+
+def generation_status():
+    with LOCK:
+        code = generation.poll() if generation else None
+        job = {"running": generation is not None and code is None, "exit_code": code}
+        if job["running"]:
+            try:
+                job["progress"] = json.loads((DIRECTORY / PROGRESS_FILENAME).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                pass
+        return job
 
 
 class Handler(DiaryHandler):
@@ -59,13 +72,12 @@ class Handler(DiaryHandler):
                 self.reply_json(load_settings())
             except (OSError, ValueError) as error:
                 self.reply_json({"error": str(error)}, 500)
+        elif self.path == "/api/generation":
+            self.reply_json(generation_status())
         elif self.path == "/api/status":
             with ThreadPoolExecutor(max_workers=3) as pool:
                 services = dict(pool.map(service_status, SERVICES.items()))
-            with LOCK:
-                code = generation.poll() if generation else None
-                job = {"running": generation is not None and code is None, "exit_code": code}
-            self.reply_json({"services": services, "generation": job})
+            self.reply_json({"services": services, "generation": generation_status()})
         elif self.path == "/":
             body = (DIRECTORY / "web/dashboard.html").read_bytes()
             self.send_response(200)
@@ -120,9 +132,11 @@ class Handler(DiaryHandler):
                         raise ValueError("Set a game ID before generating.")
                     snapshot = DIRECTORY / "generation_settings.json"
                     snapshot.write_text(json.dumps(settings), encoding="utf-8")
+                    progress = DIRECTORY / PROGRESS_FILENAME
+                    progress.unlink(missing_ok=True)
                     generation = subprocess.Popen(
                         [sys.executable, "-u", str(DIRECTORY / "generate_chronicles.py"),
-                         "--settings", str(snapshot)], cwd=DIRECTORY)
+                         "--settings", str(snapshot), "--progress-file", str(progress)], cwd=DIRECTORY)
                 self.reply_json({"started": True}, 202)
             else:
                 self.reply_json({"error": "Not found"}, 404)
