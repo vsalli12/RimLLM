@@ -2,7 +2,6 @@
 import argparse
 from functools import partial
 import json
-import os
 from pathlib import Path
 import sqlite3
 
@@ -12,12 +11,12 @@ from image_generation import ensure_entry_scribble
 from prompt_constructor import BACKSTORY_CACHE, build_document
 from story_memory import lineage, load_memory, parse_story, save_story
 from diary_book import ensure_book, generate_prologue
+from diary_settings import load_settings, selected_model
 
 # Settings: GAME_ID is the packets' playthrough_id, not a session index.
 GAME_ID = ""
 BEGINNING_DAY = 1
 ENDING_DAY = None
-MODEL = "gemma3:12b"
 DIRECTORY = Path(__file__).resolve().parent
 DATABASE = DIRECTORY / "events.sqlite3"
 OUTPUT_DIRECTORY = DIRECTORY / "chronicles"
@@ -49,17 +48,17 @@ def game_timeline(events, game_id, session_id=None):
     return latest_session, timeline
 
 
-def illustrate_entry(path):
+def illustrate_entry(path, *, model):
     if not GENERATE_SCRIBBLES:
         return
     try:
-        ensure_entry_scribble(path)
+        ensure_entry_scribble(path, model=model)
     except (OSError, ValueError, KeyError, RuntimeError, requests.RequestException) as error:
         print(f"Diary text is saved; scribble could not be generated: {error}. "
               f"Retry with image_generation.py on {path}", flush=True)
 
 
-def generate_days(events, output_directory, beginning_day, ending_day=None, *, report_progress=None):
+def generate_days(events, output_directory, beginning_day, ending_day=None, *, model, report_progress=None):
     if beginning_day < 1:
         raise ValueError("BEGINNING_DAY must be at least 1")
     output_directory = Path(output_directory)
@@ -82,11 +81,11 @@ def generate_days(events, output_directory, beginning_day, ending_day=None, *, r
         
         if stem.with_suffix(".json").exists() and not FORCE_GENERATE_NEW:
             print(f"Skipping day {day}: {stem.with_suffix('.json')} already exists.", flush=True)
-            illustrate_entry(stem.with_suffix(".json"))
+            illustrate_entry(stem.with_suffix(".json"), model=model)
             continue
 
         document = build_document(events, day=day, memory=load_memory(memory_path),
-                                  backstory_cache=BACKSTORY_CACHE)
+                                  backstory_cache=BACKSTORY_CACHE, model=model)
         if not document["sessions"]:
             print(f"Skipping day {day}: no events were recorded while the diary was carried.", flush=True)
             continue
@@ -98,14 +97,13 @@ def generate_days(events, output_directory, beginning_day, ending_day=None, *, r
         if not raw_log or prompt["user"].count(raw_log) != 1:
             raise ValueError(f"Day {day}: cannot locate a unique event-log section")
         stem.with_suffix(".events.raw.txt").write_text(raw_log, encoding="utf-8")
-        cleaned_log = RAG_main.clean_event_log(raw_log)
+        cleaned_log = RAG_main.clean_event_log(raw_log, model=model)
         if not isinstance(cleaned_log, str) or not cleaned_log.strip():
             raise ValueError(f"Day {day}: event cleanup returned no text")
         stem.with_suffix(".events.cleaned.txt").write_text(cleaned_log, encoding="utf-8")
         prompt["user"] = prompt["user"].replace(
             raw_log, "Today's events (cleaned from recorded events):\n" + cleaned_log.strip(), 1)
         #print(prompt["user"], flush=True)
-        #RAG_main.additional_context_pass(prompt["user"])
         enriched_prompt = RAG_main.add_context(prompt["user"])
         #print(enriched_prompt)
         
@@ -116,7 +114,7 @@ def generate_days(events, output_directory, beginning_day, ending_day=None, *, r
         
         response = requests.post(
             OLLAMA_URL,
-            json={"model": MODEL, "messages": [
+            json={"model": model, "messages": [
                 {"role": "system", "content": prompt["system"]},
                 {"role": "user", "content": enriched_prompt},
             ], "stream": False, "format": "json", 'think': False,
@@ -143,13 +141,13 @@ def generate_days(events, output_directory, beginning_day, ending_day=None, *, r
             ) from None
         stem.with_suffix(".json").write_text(
             json.dumps({"day": day, "game_id": session["playthrough_id"],
-                        "session_id": session["session_id"], "model": MODEL, **story,
+                        "session_id": session["session_id"], "model": model, **story,
                         "narrator_name": session.get("narrator_name", "")},
                        ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         stem.with_suffix(".txt").write_text(story["chronicle"] + "\n", encoding="utf-8")
         save_story(story, session, day, memory_path)
         print(f"Saved {stem.with_suffix('.txt')}", flush=True)
-        illustrate_entry(stem.with_suffix(".json"))
+        illustrate_entry(stem.with_suffix(".json"), model=model)
     if stop_day in recorded_days:
         print(f"Stopping at day {stop_day} because ENDING_DAY={ending_day}.", flush=True)
     else:
@@ -167,26 +165,32 @@ def write_progress(path, day, last_day):
 
 
 def main():
-    global GAME_ID, MODEL, CONTEXT_TOKENS, OUTPUT_TOKENS, FORCE_GENERATE_NEW, GENERATE_SCRIBBLES
+    global GAME_ID, CONTEXT_TOKENS, OUTPUT_TOKENS, FORCE_GENERATE_NEW, GENERATE_SCRIBBLES
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--settings', type=Path, help='Settings JSON saved by the dashboard')
+    parser.add_argument('--model', help='Ollama model (defaults to the saved selection)')
     parser.add_argument('--progress-file', type=Path, help='Report the active day to the dashboard')
     parser.add_argument('--beginning-day', type=int, default=BEGINNING_DAY)
     args = parser.parse_args()
     ending_day = ENDING_DAY
+    model = args.model
     if args.settings:
-        from diary_settings import load_settings
         if not args.settings.is_file():
             parser.error('Settings file does not exist')
         settings = load_settings(args.settings)
         GAME_ID = settings['game_id']
-        MODEL = settings['model']
+        if model is None:
+            model = settings['model']
         CONTEXT_TOKENS = settings['context_tokens']
         OUTPUT_TOKENS = settings['output_tokens']
         FORCE_GENERATE_NEW = settings['force_generate_new']
         GENERATE_SCRIBBLES = settings['generate_scribbles']
         args.beginning_day = settings['beginning_day']
         ending_day = settings['ending_day']
+    try:
+        model = selected_model(model)
+    except ValueError as error:
+        parser.error(str(error))
     if not DATABASE.is_file():
         raise FileNotFoundError(f"Receiver database not found: {DATABASE}")
     # Snapshot the available records once; this script does not wait for live gameplay.
@@ -196,10 +200,11 @@ def main():
     output = OUTPUT_DIRECTORY / GAME_ID / session_id
     print(f"Game {GAME_ID}, timeline {session_id}. Output: {output}", flush=True)
     book = ensure_book(timeline, output)
-    generate_prologue(book, output, model=MODEL, url=OLLAMA_URL,
+    generate_prologue(book, output, model=model, url=OLLAMA_URL,
                       context_tokens=CONTEXT_TOKENS, output_tokens=OUTPUT_TOKENS)
     report_progress = partial(write_progress, args.progress_file) if args.progress_file else None
-    generate_days(timeline, output, args.beginning_day, ending_day, report_progress=report_progress)
+    generate_days(timeline, output, args.beginning_day, ending_day, model=model,
+                  report_progress=report_progress)
 
 
 if __name__ == "__main__":

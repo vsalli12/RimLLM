@@ -214,11 +214,11 @@ label {
   margin-top: .35rem;
 }
 
-.model-picker { position: relative; }
+.option-picker { position: relative; }
 
-.model-picker input { padding-right: 2.75rem; }
+.option-picker input { padding-right: 2.75rem; }
 
-.model-picker summary {
+.option-picker summary {
   position: absolute;
   inset: 1px 1px 1px auto;
   display: grid;
@@ -231,10 +231,10 @@ label {
   list-style: none;
 }
 
-.model-picker summary::-webkit-details-marker { display: none; }
-.model-picker summary:hover, .model-picker details[open] summary { background: var(--wash); }
+.option-picker summary::-webkit-details-marker { display: none; }
+.option-picker summary:hover, .option-picker details[open] summary { background: var(--wash); }
 
-.model-picker ul {
+.option-picker ul {
   position: absolute;
   z-index: 1;
   inset: calc(100% + .25rem) 0 auto;
@@ -248,7 +248,7 @@ label {
   list-style: none;
 }
 
-.model-picker li button {
+.option-picker li button {
   width: 100%;
   min-height: 2.25rem;
   border: 0;
@@ -258,9 +258,9 @@ label {
   overflow-wrap: anywhere;
 }
 
-.model-picker li button:hover { background: var(--wash); }
-.model-picker li button:focus-visible { outline-offset: -2px; }
-.model-empty { padding: .45rem .75rem; color: var(--muted); font-size: .875rem; }
+.option-picker li button:hover { background: var(--wash); }
+.option-picker li button:focus-visible { outline-offset: -2px; }
+.option-empty { padding: .45rem .75rem; color: var(--muted); font-size: .875rem; }
 
 small {
   display: block;

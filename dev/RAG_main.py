@@ -1,6 +1,7 @@
 
 
 
+import argparse
 import json
 from pathlib import Path
 import sqlite3
@@ -9,7 +10,10 @@ import requests
 import os
 #from dev.test_prompt_incidents import prompt
 import re
-def clean_event_log(event_log):
+from diary_settings import selected_model
+
+
+def clean_event_log(event_log, *, model=None):
     """
     Clean the day's event-log text, without diary instructions or character background.
     """
@@ -64,13 +68,13 @@ Return only plain prose with no JSON, headings, bullet points, labels, analysis,
 
     event_log = add_context(event_log)
 
-    content = LLM_Pass(event_log, prompt)
+    content = LLM_Pass(event_log, prompt, model=model)
     #print(f"RAG output:\n{content}")
     #print("---RAG OUTPUT DONE---")
     return content
 
 
-def generate_image_prompt(diary_entry):
+def generate_image_prompt(diary_entry, *, model=None):
     """Return a descriptive, style-free scene prompt for Z-Image Turbo."""
     system_prompt = """
 Turn the diary entry into a self-contained image prompt for Z-Image Turbo.
@@ -115,13 +119,13 @@ Return only the finished descriptive image prompt as plain text.
 
     diary_entry = add_context(diary_entry)
 
-    result = LLM_Pass(diary_entry, system_prompt)
+    result = LLM_Pass(diary_entry, system_prompt, model=model)
     if not isinstance(result, str):
         raise ValueError("Image prompt generation must return plain text")
     return " ".join(result.split())
 
 
-def additional_context_pass(prompt):
+def additional_context_pass(prompt, *, model=None):
     """
     Marks RimWorld-specific terms with brackets while otherwise preserving
     the input text unchanged.
@@ -182,7 +186,7 @@ Do not return commentary or any other fields.
 
 """
 
-    content = LLM_Pass(prompt, system_prompt, json_output=True)
+    content = LLM_Pass(prompt, system_prompt, json_output=True, model=model)
     terms = content.get("terms")
     if not isinstance(terms, list) or any(not isinstance(term, str) or not term.strip() for term in terms):
         raise ValueError("Term extraction requires a 'terms' list of nonempty strings")
@@ -242,10 +246,10 @@ def add_context(prompt, glossary_path=None):
             + "\n".join(definitions))
 
 
-def LLM_Pass(user_prompt, system_prompt, json_output=False):
+def LLM_Pass(user_prompt, system_prompt, json_output=False, *, model=None):
     """Return a parsed object for JSON mode, or a string for prose mode."""
     payload = {
-        "model": "gemma3:12b",
+        "model": selected_model(model),
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt}
@@ -277,6 +281,13 @@ def LLM_Pass(user_prompt, system_prompt, json_output=False):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Generate an image prompt from a sample diary entry.")
+    parser.add_argument("--model", help="Ollama model (defaults to the saved selection)")
+    args = parser.parse_args()
+    try:
+        model = selected_model(args.model)
+    except ValueError as error:
+        parser.error(str(error))
     diary = """
 Day 8 — Thrumbos and Monoliths
 The day started predictably enough – the endless cycle of tasks to keep this...existence...stable. I began by checking the survival meal stores. Not bad, though we'll need to prioritize planting soon if we don't want to rely solely on those pre-packaged things. Then, a quick stint at the steel mine. Compacted steel is surprisingly satisfying to extract, the earth yielding to the edge of my blade. There’s a certain order in it, a quiet precision that settles the edges of my mind. 
@@ -289,6 +300,6 @@ Later, Jonas and I hauled some steel and wood, along with the unfortunate carcas
 
 The air is heavy with the scent of pine and damp earth. It's a pale imitation of the clean air I recall from Xylos Prime, but I find a grim sort of comfort in the familiarity. It’s another cycle completed, another day endured.
 """
-    image_prompt = generate_image_prompt(diary)
+    image_prompt = generate_image_prompt(diary, model=model)
     print(image_prompt)
     

@@ -75,7 +75,7 @@ def generate_scribble_image(image_prompt, timeout=600):
     raise TimeoutError(f"ComfyUI job {prompt_id} did not finish within {timeout}s; it may still be queued")
 
 
-def ensure_entry_scribble(entry_path, force=False):
+def ensure_entry_scribble(entry_path, force=False, *, model=None):
     """Generate/reuse the image for a saved entry; retain text if generation fails."""
     print("Generating a scribble")
     entry_path = Path(entry_path)
@@ -97,7 +97,7 @@ def ensure_entry_scribble(entry_path, force=False):
 
     if not isinstance(image_prompt, str) or not image_prompt.strip():
         print(f"Creating image prompt for {entry_path.stem}...", flush=True)
-        image_prompt = RAG_main.generate_image_prompt(chronicle)
+        image_prompt = RAG_main.generate_image_prompt(chronicle, model=model)
         print(image_prompt)
         if not image_prompt.strip():
             raise ValueError("No drawable scene returned for this entry")
@@ -124,6 +124,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("entries", type=Path, help="Entry JSON or timeline folder")
     parser.add_argument("--force", action="store_true", help="Regenerate matching cached images and prompts")
+    parser.add_argument("--model", help="Ollama model (defaults to the saved selection)")
     args = parser.parse_args()
     paths = sorted(args.entries.glob("day*.json")) if args.entries.is_dir() else [args.entries]
     failures = 0
@@ -132,7 +133,7 @@ def main():
             data = json.loads(path.read_text(encoding="utf-8"))
             if not isinstance(data, dict) or "chronicle" not in data or "day" not in data:
                 continue
-            ensure_entry_scribble(path, force=args.force)
+            ensure_entry_scribble(path, force=args.force, model=args.model)
         except (OSError, ValueError, KeyError, RuntimeError, requests.RequestException) as error:
             failures += 1
             print(f"Could not illustrate {path}: {error}", flush=True)

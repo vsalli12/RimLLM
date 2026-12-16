@@ -5,11 +5,11 @@ from pathlib import Path
 
 SETTINGS_PATH = Path(__file__).with_name("diary_settings.json")
 DEFAULTS = dict(game_id="", beginning_day=1, ending_day=None,
-                model="gemma3:12b", context_tokens=16384, output_tokens=4096,
+                model="", context_tokens=16384, output_tokens=4096,
                 force_generate_new=False, generate_scribbles=False)
 
 
-def validate_settings(value):
+def validate_settings(value, *, require_model=True):
     if isinstance(value, dict):
         value = {key: item for key, item in value.items() if key != "session_id"}
     if not isinstance(value, dict) or set(value) - set(DEFAULTS):
@@ -22,7 +22,7 @@ def validate_settings(value):
     for key in ("game_id",):
         if result[key] and not re.fullmatch(r"[A-Za-z0-9_-]+", result[key]):
             raise ValueError(f"Invalid {key}")
-    if not result["model"]:
+    if require_model and not result["model"]:
         raise ValueError("Choose an Ollama model")
     for key in ("beginning_day", "ending_day", "context_tokens", "output_tokens"):
         if key == "ending_day" and result[key] is None:
@@ -38,4 +38,15 @@ def validate_settings(value):
 
 
 def load_settings(path=SETTINGS_PATH):
-    return validate_settings(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else dict(DEFAULTS)
+    if not path.exists():
+        return dict(DEFAULTS)
+    return validate_settings(json.loads(path.read_text(encoding="utf-8")), require_model=False)
+
+
+def selected_model(model=None):
+    """Resolve an explicit model or the saved dashboard selection."""
+    if model is None:
+        model = load_settings()["model"]
+    if not model.strip():
+        raise ValueError("Choose an Ollama model")
+    return model.strip()

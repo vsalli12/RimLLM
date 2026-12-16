@@ -72,6 +72,7 @@ import re
 import sqlite3
 import tempfile
 from story_memory import MEMORY_PATH, load_memory, prior_story_bits, lineage
+from diary_settings import selected_model
 import requests
 DAY = 1
 DIRECTORY = Path(__file__).resolve().parent
@@ -278,7 +279,7 @@ class Pawn:
         self.events = []
 
 
-    def expandBackStory(self, game_id=None, cache_directory=BACKSTORY_CACHE):
+    def expandBackStory(self, game_id=None, cache_directory=BACKSTORY_CACHE, *, model=None):
         """Reuse a persistent game/pawn backstory; omit game_id for uncached generation."""
         cache_path = None
         if game_id is not None:
@@ -311,7 +312,7 @@ class Pawn:
         response = requests.post(
             'http://localhost:11434/api/chat',
             json={
-                'model': "gemma3:12b",
+                'model': selected_model(model),
                 'messages': [
                     {'role': 'system', 'content': system},
                     {'role': 'user', 'content': prompt},
@@ -1010,7 +1011,7 @@ def narrator_window(records):
     return carrier, records if carrier else []
 
 
-def build_document(events, day=DAY, memory=None, backstory_cache=None):
+def build_document(events, day=DAY, memory=None, backstory_cache=None, *, model=None):
     selected = [e for e in events if e.get("game_day") == day]
     groups = {}
     for event in selected:
@@ -1043,7 +1044,7 @@ def build_document(events, day=DAY, memory=None, backstory_cache=None):
                 writer_text += (
                     "\nImagined personal history (voice guidance, not recorded game facts; "
                     "the current profile takes precedence):\n"
-                    + writer.expandBackStory(playthrough_id, backstory_cache))
+                    + writer.expandBackStory(playthrough_id, backstory_cache, model=model))
         elif diary.carrier_id:
             writer_text = names.get(diary.carrier_id, "An unnamed carrier") + "; background unavailable."
             from narrator_personality import read_backstory
@@ -1095,6 +1096,7 @@ def main():
     parser.add_argument("--output", type=Path)
     parser.add_argument("--day", type=int, default=DAY)
     parser.add_argument("--memory", type=Path, default=MEMORY_PATH)
+    parser.add_argument("--model", help="Ollama model (defaults to the saved selection)")
     args = parser.parse_args()
     if not args.database.is_file():
         parser.error(f"Database not found: {args.database}")
@@ -1105,7 +1107,7 @@ def main():
         parser.error("Day must be at least 1")
     args.output = args.output or DIRECTORY / f"day{args.day}_prompt.json"
     document = build_document(events, args.day, load_memory(args.memory),
-                              backstory_cache=BACKSTORY_CACHE)
+                              backstory_cache=BACKSTORY_CACHE, model=args.model)
     if not document["sessions"]:
         parser.error(f"No events recorded for day {args.day}")
     args.output.write_text(json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

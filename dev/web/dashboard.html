@@ -31,17 +31,23 @@
       <h2 id="settings-heading">Settings</h2>
       <form id="settings">
         <div class="fields">
-          <label>Game ID
-            <input name="game_id" aria-describedby="game-help" pattern="[A-Za-z0-9_\-]*">
-            <small id="game-help">List IDs with <code>python dev/list_games.py</code></small>
-          </label>
+          <div>
+            <label for="game-id">Game ID</label>
+            <div class="option-picker">
+              <input id="game-id" name="game_id" pattern="[A-Za-z0-9_\-]*" autocomplete="off" spellcheck="false">
+              <details id="game-options">
+                <summary aria-label="Recorded games"><span aria-hidden="true">&#9662;</span></summary>
+                <ul aria-live="polite"></ul>
+              </details>
+            </div>
+          </div>
           <div>
             <label for="model">Diary model</label>
-            <div class="model-picker">
+            <div class="option-picker">
               <input id="model" name="model" autocomplete="off" spellcheck="false" required>
               <details id="model-options">
                 <summary aria-label="Installed Ollama models"><span aria-hidden="true">&#9662;</span></summary>
-                <ul id="models"><li class="model-empty">No models reported.</li></ul>
+                <ul id="models"><li class="option-empty">No models reported.</li></ul>
               </details>
             </div>
           </div>
@@ -86,10 +92,9 @@
 <script>
 const form=document.querySelector('form'), message=document.querySelector('#message'), generate=document.querySelector('#generate');
 const job = document.querySelector('#job');
-const model = form.elements.model;
-const modelPicker = model.closest('.model-picker');
+const gameId = form.elements.game_id;
+const gameOptions = document.querySelector('#game-options');
 const modelOptions = document.querySelector('#model-options');
-const modelList = document.querySelector('#models');
 let availableModels = [];
 let displayedModels = null;
 let loaded=false, busy=false, running=false;
@@ -101,10 +106,10 @@ async function save(start) {
   busy = true;
   buttons();
   try {
-    await api('/api/settings', values());
+    const saved = await api('/api/settings', values());
     message.textContent = 'Settings saved.';
     if (start) {
-      await api('/api/generate', {});
+      await api('/api/generate', saved);
       running = true;
       message.textContent = '';
       job.textContent = '';
@@ -125,45 +130,69 @@ function showService(name, online) {
   state.classList.toggle('on', online === true);
   state.classList.toggle('off', online === false);
 }
-function updateModelOptions() {
-  if (displayedModels && modelOptions.open) return;
-  if (displayedModels?.length === availableModels.length &&
-      availableModels.every((name, index) => name === displayedModels[index])) return;
-
-  displayedModels = availableModels;
-  const items = displayedModels.map(name => {
+function renderOptions(input, details, values, emptyText) {
+  const items = values.map(value => {
     const item = document.createElement('li');
     const option = document.createElement('button');
     option.type = 'button';
-    option.textContent = name;
+    option.textContent = value;
     option.addEventListener('click', () => {
-      model.value = name;
-      modelOptions.open = false;
-      model.focus();
+      if (input.value !== value) {
+        input.value = value;
+        input.dispatchEvent(new Event('input', {bubbles: true}));
+      }
+      details.open = false;
+      input.focus();
     });
     item.append(option);
     return item;
   });
   if (!items.length) {
     const empty = document.createElement('li');
-    empty.className = 'model-empty';
-    empty.textContent = 'No models reported.';
+    empty.className = 'option-empty';
+    empty.textContent = emptyText;
     items.push(empty);
   }
-  modelList.replaceChildren(...items);
+  details.querySelector('ul').replaceChildren(...items);
+}
+function closePickerOnDismiss(details) {
+  const picker = details.closest('.option-picker');
+  document.addEventListener('click', event => {
+    if (!picker.contains(event.target)) details.open = false;
+  });
+  picker.addEventListener('focusout', event => {
+    if (event.relatedTarget && !picker.contains(event.relatedTarget)) details.open = false;
+  });
+  picker.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !details.open) return;
+    event.preventDefault();
+    details.open = false;
+    details.querySelector('summary').focus();
+  });
+}
+function updateModelOptions() {
+  if (displayedModels && modelOptions.open) return;
+  if (displayedModels?.length === availableModels.length &&
+      availableModels.every((name, index) => name === displayedModels[index])) return;
+  displayedModels = availableModels;
+  renderOptions(form.elements.model, modelOptions, displayedModels, 'No models reported.');
 }
 modelOptions.addEventListener('toggle', updateModelOptions);
-document.addEventListener('click', event => {
-  if (!modelPicker.contains(event.target)) modelOptions.open = false;
-});
-modelPicker.addEventListener('focusout', event => {
-  if (event.relatedTarget && !modelPicker.contains(event.relatedTarget)) modelOptions.open = false;
-});
-modelPicker.addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || !modelOptions.open) return;
-  event.preventDefault();
-  modelOptions.open = false;
-  modelOptions.querySelector('summary').focus();
+closePickerOnDismiss(modelOptions);
+closePickerOnDismiss(gameOptions);
+let gameListRequest = 0;
+gameOptions.addEventListener('toggle', async () => {
+  if (!gameOptions.open) return;
+  const request = ++gameListRequest;
+  renderOptions(gameId, gameOptions, [], 'Loading recorded games…');
+  try {
+    const data = await api('/api/games');
+    if (request === gameListRequest) {
+      renderOptions(gameId, gameOptions, data.games, 'No games recorded yet.');
+    }
+  } catch (error) {
+    if (request === gameListRequest) renderOptions(gameId, gameOptions, [], error.message);
+  }
 });
 async function refresh() {
   try {
@@ -202,7 +231,7 @@ function invalidatePersonality(){
   personalityRequest++;tellers=[];personalityGame='';teller.replaceChildren();teller.disabled=true;backstory.value='';backstory.disabled=true;overrideButton.disabled=true;
   personalityStatus.textContent='';
 }
-form.elements.game_id.addEventListener('input',invalidatePersonality);
+gameId.addEventListener('input',invalidatePersonality);
 teller.addEventListener('change',showPersonality);
 document.querySelector('#load-personality').addEventListener('click',async()=>{
   invalidatePersonality();const request=personalityRequest, game=form.elements.game_id.value.trim();

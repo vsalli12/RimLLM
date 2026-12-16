@@ -1,10 +1,11 @@
 ﻿"""Local RimLLM dashboard: python dev/main.py."""
 import json
+import sqlite3
 import subprocess
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from http.server import HTTPServer, ThreadingHTTPServer
 from urllib.request import urlopen
 from urllib.parse import urlsplit, parse_qs
@@ -61,23 +62,43 @@ class Handler(DiaryHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        if urlsplit(self.path).path == "/api/personalities":
+        if self.path == "/api/games":
+            database = DIRECTORY / "events.sqlite3"
+            try:
+                games = []
+                if database.is_file():
+                    with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+                        games = [game_id for (game_id,) in db.execute(
+                            "SELECT playthrough_id FROM events GROUP BY playthrough_id ORDER BY MAX(rowid) DESC"
+                        )]
+                self.reply_json({"games": games})
+            except sqlite3.Error:
+                self.reply_json({"error": "Could not read recorded games."}, 500)
+        elif urlsplit(self.path).path == "/api/personalities":
             try:
                 game_id = parse_qs(urlsplit(self.path).query).get('game_id', [''])[0]
                 self.reply_json(narrators(game_id))
             except (OSError, ValueError) as error:
                 self.reply_json({'error': str(error)}, 400)
+
+
         elif self.path == "/api/settings":
             try:
                 self.reply_json(load_settings())
             except (OSError, ValueError) as error:
                 self.reply_json({"error": str(error)}, 500)
+
+
+
         elif self.path == "/api/generation":
             self.reply_json(generation_status())
+
+            
         elif self.path == "/api/status":
             with ThreadPoolExecutor(max_workers=3) as pool:
                 services = dict(pool.map(service_status, SERVICES.items()))
             self.reply_json({"services": services, "generation": generation_status()})
+
         elif self.path == "/":
             body = (DIRECTORY / "web/dashboard.html").read_bytes()
             self.send_response(200)
@@ -85,6 +106,8 @@ class Handler(DiaryHandler):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+
+            
         else:
             if self.path in ("/diary", "/diary/", "/web/diary", "/web/diary/"):
                 self.path = "/"
@@ -100,9 +123,11 @@ class Handler(DiaryHandler):
                 length = int(self.headers.get('Content-Length', '0'))
                 if not 0 < length <= 100000:
                     raise ValueError('Invalid personality request size')
+                
                 value = json.loads(self.rfile.read(length))
                 if not isinstance(value, dict):
                     raise ValueError('Invalid personality request')
+                
                 game_id, pawn_id = value.get('game_id'), value.get('pawn_id')
                 with LOCK:
                     if generation is not None and generation.poll() is None:
@@ -112,6 +137,9 @@ class Handler(DiaryHandler):
                         raise ValueError('Select a recorded diary teller for this game.')
                     text = write_backstory(game_id, pawn_id, value.get('backstory'))
                 self.reply_json({'backstory': text})
+
+
+
             elif self.path == "/api/settings":
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 0 < length <= 16384:
@@ -122,12 +150,19 @@ class Handler(DiaryHandler):
                     temporary.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
                     temporary.replace(SETTINGS_PATH)
                 self.reply_json(settings)
+
+
+
             elif self.path == "/api/generate":
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 <= length <= 16384:
+                    raise ValueError("Invalid generation request size")
+                submitted = json.loads(self.rfile.read(length)) if length else {}
                 with LOCK:
                     if generation is not None and generation.poll() is None:
                         self.reply_json({"error": "Generation is already running."}, 409)
                         return
-                    settings = load_settings()
+                    settings = validate_settings(load_settings() if submitted == {} else submitted)
                     if not settings["game_id"]:
                         raise ValueError("Set a game ID before generating.")
                     snapshot = DIRECTORY / "generation_settings.json"
@@ -140,6 +175,9 @@ class Handler(DiaryHandler):
                 self.reply_json({"started": True}, 202)
             else:
                 self.reply_json({"error": "Not found"}, 404)
+
+
+
         except (OSError, ValueError) as error:
             self.reply_json({"error": str(error)}, 400)
 

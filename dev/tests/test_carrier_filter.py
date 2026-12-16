@@ -84,7 +84,7 @@ class CarrierTests(unittest.TestCase):
 
 class LifecycleTests(unittest.TestCase):
     def test_saved_session_selection_is_discarded(self):
-        self.assertNotIn('session_id', validate_settings({'session_id': 'old-session'}))
+        self.assertNotIn('session_id', validate_settings({'session_id': 'old-session', 'model': 'test-model'}))
 
     def test_receiver_closes_with_dashboard_context(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -8,6 +8,8 @@ import requests
 
 from prompt_constructor import Pawn, build_document
 
+MODEL = 'test-backstory-model'
+
 
 class BackstoryTests(unittest.TestCase):
     def setUp(self):
@@ -17,6 +19,9 @@ class BackstoryTests(unittest.TestCase):
             'traits': [{'label': 'Nimble'}, {'label': 'Abrasive'}],
             'skills': [{'def': 'Social', 'level': 13, 'passion': 'Major'}],
         }})
+        model = patch('diary_settings.load_settings', return_value={'model': MODEL})
+        model.start()
+        self.addCleanup(model.stop)
 
     @patch('prompt_constructor.requests.post')
     def test_persistent_cache_is_scoped_to_game_and_pawn(self, post):
@@ -57,11 +62,12 @@ class BackstoryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             for day in (1, 2):
                 document = build_document([{**record, 'game_day': day}], day=day,
-                                          backstory_cache=folder)
+                                          backstory_cache=folder, model='selected-model')
                 prompt = document['sessions'][0]['prompt']['user']
                 self.assertIn('A remembered life.', prompt)
                 self.assertIn('not recorded game facts', prompt)
             self.assertEqual(post.call_count, 1)
+            self.assertEqual(post.call_args.kwargs['json']['model'], 'selected-model')
 
     @patch('prompt_constructor.requests.post')
     def test_returns_prose_and_sends_character_background(self, post):
@@ -70,6 +76,7 @@ class BackstoryTests(unittest.TestCase):
         self.assertEqual(self.pawn.expandBackStory(),
                          'Sam learned to read people as a sheriff.')
         body = post.call_args.kwargs['json']
+        self.assertEqual(body['model'], MODEL)
         self.assertNotIn('format', body)
         for detail in ('Coma child', 'Sheriff', 'Nimble', 'Abrasive', 'Social'):
             self.assertIn(detail, body['messages'][1]['content'])

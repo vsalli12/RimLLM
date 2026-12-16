@@ -7,9 +7,11 @@ from unittest.mock import patch, Mock
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 from http.server import ThreadingHTTPServer
+from contextlib import closing
 
 import main
 from diary_settings import DEFAULTS, validate_settings, load_settings
+from receiver import accept_batch, open_database
 
 
 class DashboardTests(unittest.TestCase):
@@ -44,8 +46,23 @@ class DashboardTests(unittest.TestCase):
                 return urlopen(request)
             try:
                 with patch('main.SETTINGS_PATH', settings), patch('main.DIRECTORY', Path(folder)), patch('main.load_settings', side_effect=lambda: load_settings(settings)), patch('main.generation', None), patch('main.subprocess.Popen') as launch:
+                    games_url = base + '/api/games'
+                    database = Path(folder) / 'events.sqlite3'
+                    with urlopen(games_url) as response:
+                        self.assertEqual(json.load(response), {'games': []})
+                    self.assertFalse(database.exists())
+                    events = [
+                        dict(schema_version=1, event_id=f'event-{index}', playthrough_id=game,
+                             session_id=f'session-{index}', sequence=1, type='session.started',
+                             diary_carrier_id=None)
+                        for index, game in enumerate(['first-game', 'second-game', 'first-game'])
+                    ]
+                    with closing(open_database(database)) as db:
+                        accept_batch(db, dict(schema_version=1, batch_id='batch', events=events))
+                        with urlopen(games_url) as response:
+                            self.assertEqual(json.load(response), {'games': ['first-game', 'second-game']})
                     self.assertEqual(json.load(urlopen(base+'/api/settings')), DEFAULTS)
-                    saved = {**DEFAULTS, 'game_id': 'game'}
+                    saved = {**DEFAULTS, 'game_id': 'game', 'model': 'saved-model'}
                     with post('/api/settings', saved) as response:
                         self.assertEqual(json.load(response), saved)
                     self.assertEqual(load_settings(settings), saved)
@@ -55,9 +72,11 @@ class DashboardTests(unittest.TestCase):
                     launch.return_value.poll.return_value = None
                     progress = Path(folder) / main.PROGRESS_FILENAME
                     progress.write_text('{"day": 7, "last_day": 9}')
-                    with post('/api/generate', {}) as response:
+                    selected = {**saved, 'model': 'current-model'}
+                    with post('/api/generate', selected) as response:
                         self.assertEqual(response.status, 202)
-                    self.assertEqual(json.loads((Path(folder)/'generation_settings.json').read_text()), saved)
+                    snapshot = Path(folder) / 'generation_settings.json'
+                    self.assertEqual(json.loads(snapshot.read_text()), selected)
                     self.assertFalse(progress.exists())
                     self.assertEqual(launch.call_args.args[0][-2:], ['--progress-file', str(progress)])
                     with patch('main.service_status', side_effect=lambda item: (item[0], {'online': False})):
@@ -74,7 +93,13 @@ class DashboardTests(unittest.TestCase):
                         post('/api/generate', {})
                     self.assertEqual(error.exception.code, 409)
                     self.assertEqual(launch.call_count, 1)
-                self.assertIn(b'<form id="settings">', urlopen(base+'/').read())
+                    launch.return_value.poll.return_value = 0
+                    with post('/api/generate', {}) as response:
+                        self.assertEqual(response.status, 202)
+                    self.assertEqual(json.loads(snapshot.read_text()), saved)
+                page = urlopen(base+'/').read()
+                self.assertIn(b'<form id="settings">', page)
+                self.assertIn(b'aria-label="Recorded games"', page)
                 self.assertIn(b'id="generation-progress"', urlopen(base+'/diary').read())
                 self.assertIn(b'/api/generation', urlopen(base+'/generation-progress.js').read())
                 self.assertIsInstance(json.load(urlopen(base+'/diaries')), list)

@@ -3,6 +3,7 @@ import argparse
 import json
 from pathlib import Path
 import requests
+from diary_settings import selected_model
 from story_memory import MEMORY_PATH, parse_story, save_story
 
 
@@ -10,9 +11,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--prompt', type=Path, default=Path(__file__).with_name('day1_prompt.json'))
     parser.add_argument('--session', type=int, default=0, help='Zero-based session index; never combine reload histories')
-    parser.add_argument('--model', default='qwen3')
+    parser.add_argument('--model', help='Ollama model (defaults to the saved selection)')
     parser.add_argument('--memory', type=Path, default=MEMORY_PATH)
     args = parser.parse_args()
+    try:
+        model = selected_model(args.model)
+    except ValueError as error:
+        parser.error(str(error))
     data = json.loads(args.prompt.read_text(encoding='utf-8'))
     if not 0 <= args.session < len(data['sessions']):
         parser.error('Session index is out of range')
@@ -25,7 +30,7 @@ def main():
     response = requests.post(
         'http://localhost:11434/api/chat',
         json={
-            'model': args.model,
+            'model': model,
             'messages': [
                 {'role': 'system', 'content': prompt['system']},
                 {'role': 'user', 'content': prompt['user'] if isinstance(prompt['user'], str) else json.dumps(prompt['user'], ensure_ascii=False, indent=2)},

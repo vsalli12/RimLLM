@@ -10,6 +10,14 @@ import RAG_main
 
 
 class GlossaryTests(unittest.TestCase):
+    @patch('RAG_main.requests.post')
+    def test_text_passes_use_the_selected_model(self, post):
+        post.return_value.json.return_value = {'message': {'content': 'A colonist hauled stone.'}}
+        RAG_main.clean_event_log('Stone was hauled.', model='cleanup-model')
+        RAG_main.generate_image_prompt('I hauled stone.', model='illustration-model')
+        self.assertEqual([call.kwargs['json']['model'] for call in post.call_args_list],
+                         ['cleanup-model', 'illustration-model'])
+
     def test_longest_match_keeps_source_intact_and_does_not_expand_definitions(self):
         glossary = {
             'Mechanoid': {'definition': 'A robot.'},

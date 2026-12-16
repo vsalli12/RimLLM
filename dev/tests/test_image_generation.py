@@ -52,9 +52,9 @@ class ImageTests(unittest.TestCase):
             entry.write_text(json.dumps({"day": 1, "chronicle": "Hauling stone.", "story_bits": []}))
             with patch.object(images.RAG_main, "generate_image_prompt", return_value="A colonist carries stone.") as prompt, patch.object(
                     images, "generate_scribble_image", return_value=png()) as render:
-                output = images.ensure_entry_scribble(entry)
+                output = images.ensure_entry_scribble(entry, model="selected-model")
                 self.assertEqual(images.ensure_entry_scribble(entry), output)
-                self.assertEqual(prompt.call_count, 1)
+                prompt.assert_called_once_with("Hauling stone.", model="selected-model")
                 self.assertEqual(render.call_count, 1)
                 with patch.object(host_frontend, "DIRECTORY", root):
                     url = host_frontend.load_diaries()[0]["entries"][0]["image_url"]

@@ -1,6 +1,6 @@
 bin/
 obj/
-Assemblies/*.pdb
+**/Assemblies/*.pdb
 .vs/
 *.user
 .tools/

@@ -8,6 +8,8 @@ from unittest.mock import patch, Mock
 
 from generate_chronicles import game_timeline, generate_days
 
+MODEL = "test-diary-model"
+
 
 def event(day, sequence, session="a", data=None, kind="colony.letter"):
     return dict(playthrough_id="game", session_id=session, event_id=f"{session}-{sequence}",
@@ -34,7 +36,7 @@ class GenerateChroniclesTests(unittest.TestCase):
         reply = Mock()
         reply.json.return_value = {'message': {'content': json.dumps({'chronicle': 'Saved diary.', 'story_bits': []})}}
         with tempfile.TemporaryDirectory() as folder, patch('generate_chronicles.requests.post', return_value=reply), contextlib.redirect_stdout(io.StringIO()):
-            generate_days([event(1, 1)], folder, 1)
+            generate_days([event(1, 1)], folder, 1, model=MODEL)
             self.assertEqual(json.loads((Path(folder) / 'day001.json').read_text())['chronicle'], 'Saved diary.')
             self.assertTrue((Path(folder) / 'story_memory.json').exists())
 
@@ -43,9 +45,9 @@ class GenerateChroniclesTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, patch('generate_chronicles.FORCE_GENERATE_NEW', False), patch('generate_chronicles.requests.post') as post, contextlib.redirect_stdout(io.StringIO()):
             path = Path(folder) / 'day001.json'
             path.write_text(json.dumps({'day': 1, 'chronicle': 'Saved diary.', 'story_bits': []}))
-            generate_days([event(1, 1)], folder, 1)
+            generate_days([event(1, 1)], folder, 1, model=MODEL)
             post.assert_not_called()
-            self.images.assert_called_once_with(path)
+            self.images.assert_called_once_with(path, model=MODEL)
 
     def test_explicit_session_can_resume_original_after_new_session_starts(self):
         records = [event(1, 1), event(9, 2),
@@ -61,11 +63,15 @@ class GenerateChroniclesTests(unittest.TestCase):
         reply.json.return_value = {"message": {"content": json.dumps({"chronicle": "Our diary.", "story_bits": ["We welcomed a visitor."]})}}
         progress = Mock()
         with tempfile.TemporaryDirectory() as folder, patch("generate_chronicles.requests.post", return_value=reply) as post, contextlib.redirect_stdout(io.StringIO()):
-            stop = generate_days([event(1, 1), event(2, 2), event(4, 3)], folder, 1, report_progress=progress)
+            stop = generate_days([event(1, 1), event(2, 2), event(4, 3)], folder, 1,
+                                 model=MODEL, report_progress=progress)
             self.assertEqual(stop, 3)
             self.assertEqual([call.args for call in progress.call_args_list], [(1, 2), (2, 2)])
             self.assertEqual(post.call_count, 2)
             self.assertEqual(self.cleanup.call_count, 2)
+            self.assertEqual([call.kwargs['model'] for call in self.cleanup.call_args_list], [MODEL, MODEL])
+            self.assertEqual([call.kwargs['json']['model'] for call in post.call_args_list], [MODEL, MODEL])
+            self.assertEqual(json.loads((Path(folder) / 'day002.json').read_text())['model'], MODEL)
             sent = post.call_args_list[0].kwargs['json']['messages'][1]['content']
             raw = self.cleanup.call_args_list[0].args[0]
             self.assertIn('Major events', raw)
@@ -101,7 +107,7 @@ class GenerateChroniclesTests(unittest.TestCase):
         reply.json.return_value = {"message": {"content": "Not JSON"}}
         with tempfile.TemporaryDirectory() as folder, patch("generate_chronicles.requests.post", return_value=reply) as post, contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaisesRegex(ValueError, r"Day 1: invalid story response.*day001.response.txt"):
-                generate_days([event(1, 1), event(2, 2)], folder, 1)
+                generate_days([event(1, 1), event(2, 2)], folder, 1, model=MODEL)
             self.assertEqual(post.call_count, 1)
             self.assertEqual((Path(folder) / "day001.response.txt").read_text(), "Not JSON")
             self.assertFalse((Path(folder) / "story_memory.json").exists())
@@ -112,7 +118,7 @@ class GenerateChroniclesTests(unittest.TestCase):
                                    'done_reason': 'length'}
         with tempfile.TemporaryDirectory() as folder, patch('generate_chronicles.requests.post', return_value=reply) as post, contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaisesRegex(ValueError, 'context or output token limit'):
-                generate_days([event(1, 1)], folder, 1)
+                generate_days([event(1, 1)], folder, 1, model=MODEL)
             options = post.call_args.kwargs['json']['options']
             self.assertGreater(options['num_ctx'], options['num_predict'])
             self.assertTrue((Path(folder) / 'day001.response.txt').exists())
