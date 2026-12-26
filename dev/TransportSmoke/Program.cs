@@ -21,14 +21,20 @@ internal static class Program
                 ["values"] = new object[] { true, null, 3, "\\" }
             }
         };
-        EventDelivery.Start(args[0]);
-        if (args.Length == 1) EventDelivery.Enqueue(EventJson.Encode(sample));
+        EventDelivery.Start(args[0], int.Parse(args[1]));
+        if (args.Length == 2) EventDelivery.Enqueue(EventJson.Encode(sample));
         WaitFor(() => Directory.Exists(args[0]) && Directory.GetFiles(args[0], "*.json").Length > 0,
             "Event did not reach the offline outbox");
+        WaitFor(() => EventDelivery.ReceiverOffline, "Missing offline alert");
         Console.WriteLine("BUFFERED");
         Console.ReadLine(); // The test starts the receiver only after confirming offline persistence.
         WaitFor(() => Directory.GetFiles(args[0], "*.json").Length == 0, "Outbox was not acknowledged");
+        WaitFor(() => !EventDelivery.ReceiverOffline, "Offline alert did not clear");
         Console.WriteLine("DELIVERED");
+        WaitFor(() => EventDelivery.ReceiverOffline, "Idle disconnect was not detected");
+        Console.WriteLine("OFFLINE");
+        WaitFor(() => !EventDelivery.ReceiverOffline, "Idle reconnect was not detected");
+        Console.WriteLine("ONLINE");
     }
 
     private static void WaitFor(Func<bool> condition, string error)

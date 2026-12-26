@@ -17,13 +17,15 @@ namespace RimLLM
         private static int overflowReported;
         private static Thread worker;
         private static volatile bool stopping;
+        private static volatile bool receiverOffline;
+        internal static bool ReceiverOffline => receiverOffline;
         private static readonly AutoResetEvent Wake = new AutoResetEvent(false);
 
-        public static void Start(string directory)
+        public static void Start(string directory, int port = 8765)
         {
             if (started) return;
             started = true;
-            worker = new Thread(() => Run(directory)) { IsBackground = true, Name = "RimLLM delivery" };
+            worker = new Thread(() => Run(directory, "http://127.0.0.1:" + port)) { IsBackground = true, Name = "RimLLM delivery" };
             AppDomain.CurrentDomain.ProcessExit += (sender, args) => FlushOnExit();
             worker.Start();
         }
@@ -48,8 +50,34 @@ namespace RimLLM
             Pending.Enqueue(json);
         }
 
-        private static void Run(string directory)
+        private static HttpWebRequest Request(string url)
         {
+            var request = (HttpWebRequest)WebRequest.Create(url);
+            request.Proxy = null;
+            request.Timeout = 2000;
+            request.ReadWriteTimeout = 2000;
+            return request;
+        }
+
+        private static bool ReceiverReady(string server)
+        {
+            try
+            {
+                using (var response = (HttpWebResponse)Request(server + "/health").GetResponse())
+                using (var reader = new StreamReader(response.GetResponseStream()))
+                    return response.StatusCode == HttpStatusCode.OK && reader.ReadToEnd().Trim() == "RimLLM receiver ready";
+            }
+            catch (WebException ex)
+            {
+                ex.Response?.Close();
+                return false;
+            }
+            catch (IOException) { return false; }
+        }
+
+        private static void Run(string directory, string server)
+        {
+            var sinceContact = new System.Diagnostics.Stopwatch();
             var batch = new List<string>();
             bool diskErrorReported = false;
             bool offlineReported = false;
@@ -96,18 +124,17 @@ namespace RimLLM
                         {
                             string id = Path.GetFileNameWithoutExtension(path).Split('_').Last();
                             byte[] body = File.ReadAllBytes(path);
-                            var request = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:8765/events");
-                            request.Proxy = null;
+                            var request = Request(server + "/events");
                             request.Method = "POST";
                             request.ContentType = "application/json; charset=utf-8";
-                            request.Timeout = 2000;
-                            request.ReadWriteTimeout = 2000;
                             request.ContentLength = body.Length;
                             using (Stream stream = request.GetRequestStream()) stream.Write(body, 0, body.Length);
                             using (var response = (HttpWebResponse)request.GetResponse())
                             using (var reader = new StreamReader(response.GetResponseStream()))
                                 if (response.StatusCode != HttpStatusCode.OK || reader.ReadToEnd().Trim() != id)
                                     throw new IOException("Receiver did not acknowledge the batch ID.");
+                            receiverOffline = false;
+                            sinceContact.Restart();
                             File.Delete(path);
                             if (offlineReported) Notices.Enqueue("Local receiver connected; delivering buffered events.");
                             offlineReported = false;
@@ -124,6 +151,12 @@ namespace RimLLM
                 {
                     if (!diskErrorReported) Notices.Enqueue("Cannot write event outbox: " + ex.Message);
                     diskErrorReported = true;
+                }
+                // Acknowledged batches double as health checks, even during backlog replay.
+                if (!stopping && (!sinceContact.IsRunning || sinceContact.ElapsedMilliseconds >= 5000))
+                {
+                    receiverOffline = !ReceiverReady(server);
+                    sinceContact.Restart();
                 }
                 Wake.WaitOne(1000);
             }
