@@ -11,9 +11,10 @@ import os
 #from dev.test_prompt_incidents import prompt
 import re
 from diary_settings import selected_model
+from ollama_runtime import inference_options, report_speed
 
 
-def clean_event_log(event_log, *, model=None):
+def clean_event_log(event_log, *, model=None, context_tokens=None):
     """
     Clean the day's event-log text, without diary instructions or character background.
     """
@@ -68,7 +69,7 @@ Return only plain prose with no JSON, headings, bullet points, labels, analysis,
 
     event_log = add_context(event_log)
 
-    content = LLM_Pass(event_log, prompt, model=model)
+    content = LLM_Pass(event_log, prompt, model=model, context_tokens=context_tokens)
     #print(f"RAG output:\n{content}")
     #print("---RAG OUTPUT DONE---")
     return content
@@ -246,17 +247,18 @@ def add_context(prompt, glossary_path=None):
             + "\n".join(definitions))
 
 
-def LLM_Pass(user_prompt, system_prompt, json_output=False, *, model=None):
+def LLM_Pass(user_prompt, system_prompt, json_output=False, *, model=None, context_tokens=None):
     """Return a parsed object for JSON mode, or a string for prose mode."""
+    model = selected_model(model)
     payload = {
-        "model": selected_model(model),
+        "model": model,
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt}
         ],
         'think': False,
         "stream": False,
-        "options": {"num_ctx": 16384, "num_predict": 12000},
+        "options": inference_options(model, context_tokens, 12000),
     }
 
     if json_output:
@@ -270,6 +272,7 @@ def LLM_Pass(user_prompt, system_prompt, json_output=False, *, model=None):
 
     response.raise_for_status()
     result = response.json()
+    report_speed(result)
     if result.get("done_reason") == "length":
         raise ValueError("LLM pass reached its token limit; refusing to use incomplete output")
     content = result["message"]["content"]

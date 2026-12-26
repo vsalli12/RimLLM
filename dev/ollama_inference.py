@@ -3,7 +3,8 @@ import argparse
 import json
 from pathlib import Path
 import requests
-from diary_settings import selected_model
+from diary_settings import load_settings, selected_model
+from ollama_runtime import inference_options, report_speed
 from story_memory import MEMORY_PATH, parse_story, save_story
 
 
@@ -21,14 +22,14 @@ def main():
     data = json.loads(args.prompt.read_text(encoding='utf-8'))
     if not 0 <= args.session < len(data['sessions']):
         parser.error('Session index is out of range')
-    args.session = 1
+    settings = load_settings()
     session = data['sessions'][args.session]
     prompt = session['prompt']
     #print(prompt)
     
     print(f"Using session {session['session_id']} ({session['event_count']} events)")
     response = requests.post(
-        'http://localhost:11434/api/chat',
+        'http://127.0.0.1:11434/api/chat',
         json={
             'model': model,
             'messages': [
@@ -36,12 +37,18 @@ def main():
                 {'role': 'user', 'content': prompt['user'] if isinstance(prompt['user'], str) else json.dumps(prompt['user'], ensure_ascii=False, indent=2)},
             ],
             'stream': False,
+            'think': False,
+            'options': inference_options(model, settings['context_tokens'], settings['output_tokens']),
             'format': 'json',
         },
         timeout=600,
     )
     response.raise_for_status()
-    content = response.json()['message']['content']
+    payload = response.json()
+    report_speed(payload)
+    if payload.get('done_reason') == 'length':
+        raise ValueError('Token limit reached. Story memory was not changed.')
+    content = payload['message']['content']
     print(content)
     try:
         story = parse_story(content, day=data['day'])

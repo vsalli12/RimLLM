@@ -52,6 +52,11 @@ def generation_status():
 
 
 class Handler(DiaryHandler):
+    def log_request(self, code="-", size="-"):
+        if code == 200 and self.command == "GET" and self.path in ("/api/generation", "/api/status"):
+            return
+        super().log_request(code, size)
+
     def reply_json(self, value, status=200):
         body = json.dumps(value).encode("utf-8")
         self.send_response(status)

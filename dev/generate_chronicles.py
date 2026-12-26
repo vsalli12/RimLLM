@@ -12,6 +12,7 @@ from prompt_constructor import BACKSTORY_CACHE, build_document
 from story_memory import lineage, load_memory, parse_story, save_story
 from diary_book import ensure_book, generate_prologue
 from diary_settings import load_settings, selected_model
+from ollama_runtime import inference_options, report_speed
 
 # Settings: GAME_ID is the packets' playthrough_id, not a session index.
 GAME_ID = ""
@@ -85,7 +86,7 @@ def generate_days(events, output_directory, beginning_day, ending_day=None, *, m
             continue
 
         document = build_document(events, day=day, memory=load_memory(memory_path),
-                                  backstory_cache=BACKSTORY_CACHE, model=model)
+                                  backstory_cache=BACKSTORY_CACHE, model=model, context_tokens=CONTEXT_TOKENS)
         if not document["sessions"]:
             print(f"Skipping day {day}: no events were recorded while the diary was carried.", flush=True)
             continue
@@ -97,7 +98,7 @@ def generate_days(events, output_directory, beginning_day, ending_day=None, *, m
         if not raw_log or prompt["user"].count(raw_log) != 1:
             raise ValueError(f"Day {day}: cannot locate a unique event-log section")
         stem.with_suffix(".events.raw.txt").write_text(raw_log, encoding="utf-8")
-        cleaned_log = RAG_main.clean_event_log(raw_log, model=model)
+        cleaned_log = RAG_main.clean_event_log(raw_log, model=model, context_tokens=CONTEXT_TOKENS)
         if not isinstance(cleaned_log, str) or not cleaned_log.strip():
             raise ValueError(f"Day {day}: event cleanup returned no text")
         stem.with_suffix(".events.cleaned.txt").write_text(cleaned_log, encoding="utf-8")
@@ -118,11 +119,12 @@ def generate_days(events, output_directory, beginning_day, ending_day=None, *, m
                 {"role": "system", "content": prompt["system"]},
                 {"role": "user", "content": enriched_prompt},
             ], "stream": False, "format": "json", 'think': False,
-                  "options": {"num_ctx": CONTEXT_TOKENS, "num_predict": OUTPUT_TOKENS}},
+                  "options": inference_options(model, CONTEXT_TOKENS, OUTPUT_TOKENS)},
             timeout=600,
         )
         response.raise_for_status()
         payload = response.json()
+        report_speed(payload)
         content = payload["message"]["content"]
         # Keep the model response even if it is malformed, then stop rather than skip a day.
         stem.with_suffix(".response.txt").write_text(content, encoding="utf-8")

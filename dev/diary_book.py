@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import requests
 from narrator_personality import read_backstory
+from ollama_runtime import inference_options, report_speed
 
 
 def opening_context(events):
@@ -83,10 +84,11 @@ def generate_prologue(book, folder, *, model, url, context_tokens, output_tokens
     print('Generating prologue...', flush=True)
     response = requests.post(url, json={'model': model, 'messages': [
         {'role': 'system', 'content': system}, {'role': 'user', 'content': prompt}],
-        'stream': False, 'format': 'json',
-        'options': {'num_ctx': context_tokens, 'num_predict': output_tokens}}, timeout=600)
+        'stream': False, 'format': 'json', 'think': False,
+        'options': inference_options(model, context_tokens, output_tokens)}, timeout=600)
     response.raise_for_status()
     payload = response.json()
+    report_speed(payload)
     content = payload['message']['content']
     path.with_suffix('.response.txt').write_text(content, encoding='utf-8')
     if payload.get('done_reason') == 'length':

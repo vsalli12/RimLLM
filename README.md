@@ -28,3 +28,15 @@ The LLM and the optional image generation runs locally. A GPU is needed with opt
 4. Choose an installed Ollama model under **Diary model**, then click **Generate** in the dashboard. Each run uses that model for all new text, including event cleanup, narrator backstories, and prompts for optional illustrations.
 
 To rebuild after changing the C# source, install the .NET 10 SDK and run `dotnet build --configuration Release`. The project detects the installed RimWorld version and writes to its assembly folder. Set `RimWorldDir` or `HarmonyDll` if those installations are outside their default Steam locations.
+
+## Local inference speed
+
+The generator prints prompt processing and generation speeds separately in tokens per second. If GPU memory is nearly full and generation slows down, try putting fewer layers on the GPU. The optional local file `dev/ollama_gpu_layers.json` maps exact model names to Ollama's `num_gpu` setting. For example, this configuration worked well on one 16 GB RTX 5060 Ti with a 16,384-token context.
+
+```json
+{
+  "eriktonon/deepseek-v4.1-flash-1017:27b": 48
+}
+```
+
+Compare speeds with the same prompt and other GPU applications running as usual. Remove a model's entry to restore automatic placement. Git ignores this machine-specific file.

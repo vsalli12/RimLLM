@@ -73,6 +73,7 @@ import sqlite3
 import tempfile
 from story_memory import MEMORY_PATH, load_memory, prior_story_bits, lineage
 from diary_settings import selected_model
+from ollama_runtime import inference_options, report_speed
 import requests
 DAY = 1
 DIRECTORY = Path(__file__).resolve().parent
@@ -279,7 +280,7 @@ class Pawn:
         self.events = []
 
 
-    def expandBackStory(self, game_id=None, cache_directory=BACKSTORY_CACHE, *, model=None):
+    def expandBackStory(self, game_id=None, cache_directory=BACKSTORY_CACHE, *, model=None, context_tokens=None):
         """Reuse a persistent game/pawn backstory; omit game_id for uncached generation."""
         cache_path = None
         if game_id is not None:
@@ -309,10 +310,12 @@ class Pawn:
         )
         prompt = self.toReadable()
         print("Inference running for backstory of", self.name, "...")
+        model = selected_model(model)
         response = requests.post(
             'http://localhost:11434/api/chat',
             json={
-                'model': selected_model(model),
+                'model': model,
+                'options': inference_options(model, context_tokens),
                 'messages': [
                     {'role': 'system', 'content': system},
                     {'role': 'user', 'content': prompt},
@@ -331,7 +334,7 @@ class Pawn:
             raise RuntimeError(f"Backstory generation for {self.name} failed: {payload['error']}")
         response.raise_for_status()
         message = payload.get('message') if isinstance(payload, dict) else None
-        print(message)
+        report_speed(payload)
         content = message.get('content') if isinstance(message, dict) else None
         if not isinstance(content, str) or not content.strip():
             raise ValueError(f"Ollama returned no backstory text for {self.name}")
@@ -1011,7 +1014,7 @@ def narrator_window(records):
     return carrier, records if carrier else []
 
 
-def build_document(events, day=DAY, memory=None, backstory_cache=None, *, model=None):
+def build_document(events, day=DAY, memory=None, backstory_cache=None, *, model=None, context_tokens=None):
     selected = [e for e in events if e.get("game_day") == day]
     groups = {}
     for event in selected:
@@ -1044,7 +1047,8 @@ def build_document(events, day=DAY, memory=None, backstory_cache=None, *, model=
                 writer_text += (
                     "\nImagined personal history (voice guidance, not recorded game facts; "
                     "the current profile takes precedence):\n"
-                    + writer.expandBackStory(playthrough_id, backstory_cache, model=model))
+                    + writer.expandBackStory(playthrough_id, backstory_cache, model=model,
+                                             context_tokens=context_tokens))
         elif diary.carrier_id:
             writer_text = names.get(diary.carrier_id, "An unnamed carrier") + "; background unavailable."
             from narrator_personality import read_backstory
