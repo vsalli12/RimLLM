@@ -97,6 +97,25 @@ class DashboardTests(unittest.TestCase):
                     with post('/api/generate', {}) as response:
                         self.assertEqual(response.status, 202)
                     self.assertEqual(json.loads(snapshot.read_text()), saved)
+                    target = dict(game="other", timeline="book", day=2)
+                    folder_path = Path(folder) / "chronicles" / "other" / "book"
+                    folder_path.mkdir(parents=True)
+                    (folder_path / "day002.json").write_text("{}")
+                    for bad in [dict(target, timeline=".."), dict(target, day=0), dict(target, day=3)]:
+                        with self.assertRaises(HTTPError) as error:
+                            post('/api/regenerate', bad)
+                        self.assertEqual(error.exception.code, 400)
+                    with patch("main.regeneration", None):
+                        with post('/api/regenerate', target) as response:
+                            self.assertEqual(response.status, 202)
+                        self.assertEqual(launch.call_args.args[0][-3:], ["--regenerate", "book", "2"])
+                        self.assertEqual(json.loads(snapshot.read_text())["game_id"], "other")
+                        self.assertEqual(load_settings(settings), saved)
+                        launch.return_value.poll.return_value = None
+                        self.assertEqual(json.load(urlopen(base+'/api/generation'))['regeneration'], target)
+                        with self.assertRaises(HTTPError) as error:
+                            post('/api/regenerate', target)
+                        self.assertEqual(error.exception.code, 409)
                 page = urlopen(base+'/').read()
                 self.assertIn(b'<form id="settings">', page)
                 self.assertIn(b'aria-label="Recorded games"', page)

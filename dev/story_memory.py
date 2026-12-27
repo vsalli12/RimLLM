@@ -11,13 +11,15 @@ def load_memory(path=MEMORY_PATH):
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
 
 
-def parse_story(content, day=None):
+def parse_story(content, day=None, *, prose_only=False):
     text = re.sub(r"<think>.*?</think>", "", content, flags=re.S).strip()
     if text.startswith("```"):
         text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text).strip()
     story = json.loads(text)
     if not isinstance(story, dict) or not isinstance(story.get("chronicle"), str) or not story["chronicle"].strip():
         raise ValueError("Response needs a nonempty chronicle string")
+    if prose_only:
+        return {"chronicle": story["chronicle"]}
     # Older entries have no title; validate it when supplied.
     if "page_title" in story:
         title = story["page_title"]

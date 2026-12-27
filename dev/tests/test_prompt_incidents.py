@@ -84,7 +84,7 @@ class IncidentTests(unittest.TestCase):
         text = prompt(records)
         self.assertIn('Combat notes', text)
         self.assertEqual(text.count('Scratch to arm'), 1)
-        self.assertIn('recovered from being downed', text)
+        self.assertIn('was able to get up again', text)
 
     def test_fire_merges_across_hour_boundary_but_not_maps(self):
         records = [profile(1, 'p', 'Oaks', is_colonist=True)]

@@ -17,7 +17,7 @@ const refreshGeneration = (() => {
       let text = '';
       if (running) {
         const progress = job.progress;
-        text = progress
+        text = job.regeneration ? `Regenerating day ${job.regeneration.day}…` : progress
           ? `Generating: Day ${progress.day} of ${progress.last_day}`
           : 'Preparing diary…';
       }

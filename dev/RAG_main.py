@@ -40,7 +40,7 @@ For example:
 - "started Rescue involving Jenkins" → "went to rescue Jenkins"
 - "started Tend Patient involving Jenkins" → "tended Jenkins"
 - "started Fix Broken Down Building" → "worked on repairing the broken building"
-- "condition healed: Cut..." → state that the recorded injury healed; do not invent healing methods or symptoms
+- "condition no longer observed" → the condition disappeared from the record. Do not assume it healed or explain why.
 
 Collapse repeated telemetry into meaningful episodes. If the same person performs the same or closely related action many times in succession, describe the overall activity once rather than listing each logged action. Changes in target can be grouped when they clearly belong to the same continuous activity.
 
@@ -50,11 +50,13 @@ Distinguish actions from causes. You may describe what a character physically di
 
 Translate internal condition and mental-state identifiers into ordinary language while preserving their actual meaning. For example, ToxicBuildup becomes "toxic buildup" and BloodLoss becomes "blood loss". Do not invent symptoms, diagnoses, causes, or consequences.
 
-Social-interaction topics are summaries of conversation subjects, not verbatim dialogue. Describe them naturally without putting words in quotation marks or inventing what was said. Relationship values such as "likes", "very fond of", or "neutral toward" may be omitted unless they materially clarify the interaction or a changing relationship.
+Social-interaction topics summarize what people discussed. Do not invent quotes. An opinion belongs only to the person named as holding it. Never add a reciprocal opinion. Omit routine sentiment unless it materially clarifies the interaction or a changing relationship.
 
 Routine work such as repeated researching, cooking, hauling, crafting, refueling, and harvesting should usually be compressed heavily or omitted unless it is relevant to a more important event. Prefer unusual, consequential, interpersonal, medical, combat, destructive, rescue, recruitment, relationship, death, and major colony events.
 
 Medical entries should be stated conservatively. Preserve recorded injuries, infections, immunity, treatment, recovery, and death when present, but do not infer symptoms, treatment success, or causal relationships that are not explicitly recorded.
+
+Getting up after being downed only establishes mobility. Preserve any conditions still present, medical procedures and confirmed limb losses. Keep the sequence of moving equipment, attacking a target, repositioning and recorded damage sources when supplied. Do not infer the purpose of movement, successful demolition, or discoveries.
 
 Preserve chronology, participants, deaths, and recorded outcomes. Events marked "next day" occur after midnight within the same recorded session and should remain later in the chronology.
 

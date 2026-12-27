@@ -19,6 +19,25 @@ def event(seq, carrier, text='News', day=1, kind='colony.letter', data=None):
 
 
 class CarrierTests(unittest.TestCase):
+    def test_only_final_writer_opinion_is_in_social_log(self):
+        profiles = [event(i, None, kind='pawn.profile', data={'pawn_id': key, 'name': name})
+                    for i, (key, name) in enumerate([('a', 'Oak'), ('b', 'Ash'), ('c', 'Elm')], 1)]
+        chat = event(4, 'a', kind='social.interaction', data={
+            'interaction': 'Chitchat', 'social_log_text': 'Oak and Ash discussed food.',
+            'initiator_opinion': -30, 'recipient_opinion': 0})
+        chat['participants'] = [{'role': 'recipient', 'pawn_id': 'b'}, {'role': 'initiator', 'pawn_id': 'a'}]
+        for writer, opinion in [('a', ' Oak dislikes Ash.'), ('b', ' Ash feels neutral toward Oak.'), ('c', '')]:
+            with self.subTest(writer=writer):
+                records = profiles + [chat, event(5, writer)]
+                log = build_document(records)['sessions'][0]['event_log']
+                line = next(line for line in log.splitlines() if 'discussed food' in line)
+                self.assertEqual(line.split('discussed food.')[1], opinion)
+        chat['data']['initiator_opinion'] = None
+        log = build_document(profiles + [chat])['sessions'][0]['event_log']
+        self.assertIn('Oak and Ash discussed food.', log)
+        self.assertNotIn('opinion', log)
+        self.assertNotIn('neutral toward', log)
+
     def test_unassigned_events_are_kept_for_a_carried_day(self):
         records = [event(1, None, 'BEFORE'), event(2, 'a', 'CARRIED'),
                    event(3, None, 'AFTER')]

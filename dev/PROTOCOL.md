@@ -50,6 +50,8 @@ the current narrator ID, allowing recovery even without an ownership-change even
 | `pawn.observed`, `pawn.no_longer_observed` | Entered/left the observed pawn set, not proof of arrival/death. |
 | `pawn.map_changed` | Observed pawn moved between maps or off-map. |
 | `colony.letter` | Letter actually shown to the player, including its displayed text. |
+| `quest.accepted` | A visible quest was accepted. Includes `quest_id` and its title in `label`. |
+| `trade.completed` | Completed non-gift deal with `trader_kind`, `faction` and `items`. Each line includes `action` (bought or sold), `count`, `label`, `pawn_id` and `slave`. Settlement currency is excluded. |
 | `colony.daily_snapshot` | Current pawn states, colonist counts and colony wealth at a game-day boundary. |
 
 Pawn state includes visible health conditions, mood thoughts and relationships.

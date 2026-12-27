@@ -27,7 +27,26 @@ The LLM and the optional image generation runs locally. A GPU is needed with opt
 3. Ensure that the diary is picked up by someone.
 4. Choose an installed Ollama model under **Diary model**, then click **Generate** in the dashboard. Each run uses that model for all new text, including event cleanup, narrator backstories, and prompts for optional illustrations.
 
+Leave **Overwrite existing daily entries** unchecked to continue a diary after reloading a save. You can leave the start day at 1. Completed days stay unchanged even if you recorded more events later that day. If you load an earlier save, the generator keeps the original diary and carries only entries covered by that save into the new timeline.
+
+To rewrite one entry, open **Diary** in the dashboard, select a day and click **Regenerate**. The saved model runs event cleanup again and rewrites the prose using the original title and story bits. The reader refreshes when the rewrite finishes. Other days and story memory stay unchanged. This works independently of the overwrite checkbox and does not run illustration generation. An illustration based on the old text stays on disk but the reader hides it when the text changes.
+
 To rebuild after changing the C# source, install the .NET 10 SDK and run `dotnet build --configuration Release`. The project detects the installed RimWorld version and writes to its assembly folder. Set `RimWorldDir` or `HarmonyDll` if those installations are outside their default Steam locations.
+
+## Diary wording and event filters
+
+Edit [dev/narrative_rules.py](dev/narrative_rules.py) to change what reaches the diary. The Python generator applies these rules before event cleanup. They leave SQLite records, raw event logs and previously written entries intact. The next generation run picks up edits without rebuilding the mod.
+
+| What you want to change | Where to edit |
+| --- | --- |
+| Hide a whole notification | Add an exact title to `SKIPPED_LETTER_LABELS` or a specific letter type to `SKIPPED_LETTER_TYPES`. Avoid broad types like `NeutralEvent`, which also covers visitors. |
+| Match reminders with changing names | Add a case-insensitive regular expression to `SKIP_TITLE_PATTERNS` or `SKIP_BODY_PATTERNS`. |
+| Keep the event and remove an instruction | Add a sentence pattern to `REMOVE_FROM_LETTERS`. |
+| Hide routine activity | Add the internal name to `SKIPPED_JOBS`, `SKIPPED_INTERACTIONS`, `BACKGROUND_THOUGHTS` or `TRANSIENT_CONDITIONS`. |
+| Translate a job | Add an action and target connector to `JOB_DESCRIPTIONS`. For example, `"SocialFight": ("fighting", "with")` produces “started fighting with Sam”. |
+| Translate a structured identifier | Add an exact mapping to `TRANSLATIONS`. A descriptive display label takes precedence so details like injury severity survive. |
+
+Run `python dev/narrative_rules.py` from the repository root to list suppressed notifications, jobs skipped by default and unfamiliar job names. Add `--letters` to review retained notifications. The preview reads all recorded sessions without contacting Ollama. Job counts precede contextual exceptions such as repositioning after an ordered attack.
 
 ## Local inference speed
 

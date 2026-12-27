@@ -1,0 +1,94 @@
+# Diary narrative problems
+
+These observations come from reading the DeepSeek 4.1 Flash diary for [this playthrough](dev/chronicles/d12d8774bae74b2798c710a9ccf1f973/5239d2a480874e3a97183010043fa26e/). The writing is generally good. Prefer small fixes that work across colonies, narrators and similar events. Leave intrusive changes open unless the benefit justifies them.
+
+| Issue | Status | What remains |
+| --- | --- | --- |
+| [Private opinions](#private-opinions) | Solved in the prompt | Check the prose for invented reciprocity. |
+| [Day 28](#day-28--the-writer-uses-their-own-name) | Mitigated | Check whether the writer still slips into third person. |
+| [Days 17–18](#days-1718--infection-and-amputation) | Solved for the recorded case in the prompt | Other surgical outcomes need their own evidence. |
+| [Day 8](#day-8--the-mining-charge-and-the-megasloth) | Partially solved | Exact placement and the purpose of movement remain unknown. |
+| [Day 13](#day-13--the-ancient-danger) | Open | No record links breaking the wall to discovering the insects. |
+| [Day 35](#day-35--quest-offers) | Solved in the event text | Check whether the writer treats the offer as optional. |
+| [Trades](#trades) | Implemented for new trades | Verify a pawn purchase in game. |
+| [Day 25](#day-25--quest-acceptance) | Implemented for new acceptances | Verify a new acceptance in game. Old records lack the decision. |
+
+These results cover the evidence supplied to the model. Existing diary entries have not been regenerated. Keep the original examples below when updating a status, and explain what was checked.
+
+## Private opinions
+
+**Problem.** The narrator sometimes writes “I dislike him, he seems to be neutral towards me.” The writer should know their own feelings without having access to the other pawn’s private opinion.
+
+**Solution.** [Dialogue formatting](dev/prompt_constructor.py) now uses the final diary carrier’s pawn ID for the entire day. It keeps the conversation topic and includes only the writer’s opinion, whether the writer initiated or received the interaction. If neither participant is the writer, or the writer’s opinion is missing, it keeps just the topic. The [cleanup instructions](dev/RAG_main.py) also discourage inventing reciprocal feelings.
+
+**Verified.** Replaying day 18 produced “Arty and Rin chatted about wearing hats. Rin feels neutral toward Arty.” The reverse opinion was absent. [Tests](dev/tests/test_carrier_filter.py) cover both participant roles, a change of writer, a conversation between other people, and missing or neutral opinions.
+
+## Day 28 — The writer uses their own name
+
+**Problem.** Rin uses his own name once in the diary. Could the event log replace the writer’s name with “I” to prevent this?
+
+**Mitigation.** The final writing prompt names the current narrator and explicitly asks for “I”, “me”, “my” or “myself”. The event log keeps names so the model can distinguish who did what. A blanket replacement would turn “Arty tended Rin” into “Arty tended I” and could change names in quotes or references to another pawn. This instruction reduces the risk but cannot guarantee first-person prose.
+
+## Days 17–18 — Infection and amputation
+
+**Problem.** Arty developed an infection in her left leg. Day 17 says she fought it off. In the game the infection persisted until Rin amputated the leg on day 18. The old event log gave these clues.
+
+> Around 06:00 (next day): Rin started working at a production station at Arty.
+>
+> Around 07:00 (next day): Arty: new health conditions: Anesthetic (sedated, 1d).
+>
+> Around 09:00 (next day): Rin started tending Arty.
+
+**Proposal.** Record operations and outcomes as major events, and distinguish healing from other reasons a condition disappears.
+
+**Solution and evidence.** The day 17 snapshot still shows the infection when Arty gets up. The prompt now lists ongoing conditions at that point. A condition disappearing from a snapshot is described as “no longer observed”, since amputation can also remove an infection from the record.
+
+The day 18 records already contain a medical job targeting Arty, a surgical cut to her left leg and a matching missing body part. The prompt now treats the procedure and the confirmed amputation as major events. A job start alone cannot establish success. [Injury tests](dev/tests/test_injury_sources.py) check that a surgical cut without a matching missing part does not establish amputation. No new game hook was needed for this case.
+
+## Day 8 — The mining charge and the megasloth
+
+> Later, the true test arrived. A megasloth wandered into our territory, its massive form usually harmless. But when I harmed it—inflicting shredded wounds to its body and right lung—it did not flee. Instead, rage took hold. The gentle giant entered a manhunter state, its instincts shifting from passive grazing to violent pursuit.
+
+**Problem.** The writer omitted the player-directed sequence. Rin carried an ancient mining charge near the megasloth, detonated it and ran away while drafted. Similar deliberate actions should survive event summarization.
+
+**Partial solution.** Replaying day 8 now shows the installation haul, the attack on the charge, a movement order and mining-bomb damage to the megasloth. [Job selection](dev/prompt_constructor.py) preserves installation hauls even when routine work is capped. It keeps one repositioning order after a directed attack to avoid listing every path adjustment.
+
+**Limit.** These records do not establish the exact placement relative to the animal or why Rin moved. The writer should not invent a planned trap or a retreat from movement orders alone.
+
+## Day 13 — The ancient danger
+
+> For hours, we fought a grueling melee battle while I also dealt with hazards like ancient mining charges and a marble wall that seemed to stand in our way.
+
+**Problem.** Rin broke the marble wall of an ancient danger, revealing an area containing insects. The entry treats the wall as incidental.
+
+**Why this remains open.** The records show an attack on the wall and subsequent movement. They do not confirm the wall broke or identify what became visible. Inferring a discovery from nearby combat would produce false stories elsewhere. A future recorder change could capture newly revealed areas and visible occupants when a barrier opens. This was deferred to keep the fix small.
+
+## Day 35 — Quest offers
+
+> The quest 'The Ambushed Knight' looms on the horizon, a new threat we must accept within two days.
+
+**Problem.** The writer turned an optional message into a mandatory threat. The original letter read as follows.
+
+> Around 14:00: Quest available: The Ambushed Knight: A new quest is available. The quest is called 'The Ambushed Knight'. If you don't accept the quest within 2 days, it will expire.
+
+**Solution.** Translate the notification into a message title and optional deadline before it reaches the model. The [letter rules](dev/narrative_rules.py) distinguish available offers from active quests and preserve additional details. No writing instructions changed.
+
+**Verified.** Replaying day 35 produced “Message received titled ‘The Ambushed Knight’. The offer expires in 2 days.” The [tests](dev/tests/test_narrative_rules.py) also cover a missing deadline, an hourly deadline and an active quest with an apostrophe in its title.
+
+## Trades
+
+**Problem.** A colonist was purchased from a slaver. The chronicle effectively said “Slaver arrived. Then a man called X switched their affiliation to New Arrivals.” The faction change lost the reason the person joined.
+
+**Solution.** The [RimWorld 1.7 recorder](Source/QuestAndTradePatches.cs) snapshots the goods before the game clears the deal and emits `trade.completed` only after a successful exchange. The diary lists purchases and sales from the colony’s perspective, including pawn names and recorded slave status. Gifts and settlement currency are excluded. The game can adjust payment during settlement.
+
+**Verification.** Harmony loaded the patch and a simulated purchase and sale appeared together under major events. A trader visit or faction change alone cannot establish a purchase. Confirm a completed deal and a cancelled deal in game after restarting RimWorld.
+
+## Day 25 — Quest acceptance
+
+> A weather controller hummed to life nearby, its ultratech fields forcing the atmosphere into submission. Shortly after, transport pods descended, bringing relief in the form of ninety-four units of silver and a masterwork nerve spiker. I equipped the new weapon immediately; its promise of paralytic biotoxin feels like insurance against the chaos that has defined our days.
+
+**Problem.** The player remembers accepting roughly seven days of fog in exchange for a nerve spiker and 94 silver. The diary should be able to say “We had a message about a weather controller. We accepted.”
+
+**Solution.** The recorder emits `quest.accepted` when a visible quest changes from unaccepted to accepted. The diary treats that decision as a major event. The title and quest ID identify the decision. This event alone does not establish exact terms or prove that nearby deliveries are rewards.
+
+**Verification.** The old records show the “Paid Forced Weather” offer on day 24 and the controller and delivery on day 25. The eight-day deadline was the offer window, not the duration of fog. The old records contain no acceptance event. Harmony loaded the new patch and a simulated acceptance reached the major events section. A new in-game acceptance still needs verification.

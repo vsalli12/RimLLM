@@ -26,10 +26,10 @@ class PromptTests(unittest.TestCase):
     def test_social_opinions_are_directional_and_topic_is_preserved(self):
         e = event(1, 'social.interaction', dict(interaction='Chitchat', social_log_text='<b>Oaks</b> discussed food.', initiator_opinion=42, recipient_opinion=47))
         e['participants'] = [dict(pawn_id='p', role='initiator'), dict(pawn_id='q', role='recipient')]
-        text = Dialogue(e, {'p': 'Oaks', 'q': 'Table'}).readable()
+        text = Dialogue(e, {'p': 'Oaks', 'q': 'Table'}, narrator_id='p').readable()
         self.assertIn('Oaks discussed food.', text)
         self.assertIn('Oaks likes Table', text)
-        self.assertIn('Table likes Oaks', text)
+        self.assertNotIn('Table likes Oaks', text)
         self.assertNotIn('42 to 47', text)
 
     def test_sampling_is_repeatable_and_death_is_always_included(self):

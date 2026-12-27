@@ -1,7 +1,7 @@
 import copy
 import unittest
 
-from prompt_constructor import Event, build_document, condition_change, merged_event_lines
+from prompt_constructor import Event, build_document, compact_incidents, condition_change, merged_event_lines, select_events
 
 
 def job_event(identifier, target=None, initial=False, pawn="p"):
@@ -13,6 +13,26 @@ def job_event(identifier, target=None, initial=False, pawn="p"):
 
 
 class JobDescriptionTests(unittest.TestCase):
+    def test_patient_bill_is_major_and_does_not_claim_success(self):
+        operation = job_event("DoBill", "Sam")
+        operation.data["current_job"]["target_a"]["kind"] = "pawn"
+        major, _, _ = compact_incidents([operation])
+        self.assertIn("started performing a medical procedure on Sam", major[0])
+        self.assertIn("production station", job_event("DoBill", "stove").readable())
+
+    def test_installation_survives_work_limit_and_movement_is_condensed(self):
+        routine = [job_event("Ingest", "meal") for _ in range(12)]
+        install = job_event("HaulToContainer", "turret")
+        install.data["current_job"]["target_b"] = {"def": "Blueprint_Install_Turret"}
+        attack = job_event("AttackStatic", "wall")
+        move = job_event("Goto")
+        for item in (attack, move):
+            item.data["current_job"]["player_forced"] = True
+        selected = select_events(routine + [install, attack, move, move], "p")
+        text = "\n".join(merged_event_lines(selected))
+        self.assertIn("moving turret for installation", text)
+        self.assertEqual(text.count("repositioning"), 1)
+
     def test_combat_fire_and_medical_assignments_are_humanized(self):
         for identifier, target, expected in (
                 ("AttackStatic", "cyclops", "Worm started attacking cyclops."),
@@ -41,10 +61,10 @@ class JobDescriptionTests(unittest.TestCase):
         self.assertEqual(job_event("Mod_DoStrangeWork", "McDonald").readable(),
                          "Worm started an activity (mod do strange work) involving McDonald.")
 
-    def test_disappeared_malnutrition_is_reported_as_healed(self):
+    def test_disappeared_malnutrition_does_not_establish_healing(self):
         before = {"health": [{"def": "Malnutrition", "label": "Malnutrition (trivial)"}]}
         self.assertEqual(condition_change(before, {"health": []}, "Cóxadarolán"),
-                         "Cóxadarolán: condition healed: Malnutrition (trivial).")
+                         "Cóxadarolán: condition no longer observed: Malnutrition (trivial).")
 
     def test_full_event_log_contains_humanized_jobs(self):
         records = [{"type": "pawn.profile", "data": {

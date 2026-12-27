@@ -3,6 +3,22 @@ from prompt_constructor import Event, compact_incidents
 
 
 class InjurySourceTests(unittest.TestCase):
+    def test_surgery_requires_matching_limb_loss_to_report_amputation(self):
+        details = {"injury": "Cut", "part": "right arm", "damage_type": "SurgicalCut"}
+        for part in ("right arm", "left arm", None):
+            health = [{"def": "MissingBodyPart", "part": part}] if part else []
+            event = Event({"type": "pawn.injured", "tick_of_day": 10, "data": {
+                "details": details, "subject_state": {"pawn_id": "p", "health": health}}}, {"p": "Sam"})
+            major, notes, _ = compact_incidents([event])
+            self.assertEqual("amputation of the right arm" in str(major), part == "right arm")
+            self.assertIn("surgical cut", str(notes))
+
+    def test_getting_up_keeps_active_conditions(self):
+        state = {"health": [{"def": "WoundInfection", "label": "Infection (major)", "part": "arm"}]}
+        text = Event({"type": "pawn.recovered_from_downing", "data": {"subject_state": state}}).readable()
+        self.assertIn("Still present: Infection (major) on arm", text)
+        self.assertNotIn("recovered", text)
+
     def render(self, health, attacker=False):
         participants = [{"role": "subject", "pawn_id": "p"}]
         if attacker:

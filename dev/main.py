@@ -11,7 +11,7 @@ from urllib.request import urlopen
 from urllib.parse import urlsplit, parse_qs
 
 from host_frontend import DIRECTORY, Handler as DiaryHandler
-from diary_settings import SETTINGS_PATH, load_settings, validate_settings
+from diary_settings import SETTINGS_PATH, load_settings, regeneration_target, validate_settings
 from receiver import open_database, make_handler
 from narrator_personality import narrators, write_backstory
 
@@ -23,6 +23,7 @@ SERVICES = {
 }
 LOCK = threading.Lock()
 generation = None
+regeneration = None
 PROGRESS_FILENAME = "generation_progress.json"
 
 
@@ -43,6 +44,8 @@ def generation_status():
     with LOCK:
         code = generation.poll() if generation else None
         job = {"running": generation is not None and code is None, "exit_code": code}
+        if regeneration is not None:
+            job["regeneration"] = regeneration
         if job["running"]:
             try:
                 job["progress"] = json.loads((DIRECTORY / PROGRESS_FILENAME).read_text(encoding="utf-8"))
@@ -119,7 +122,7 @@ class Handler(DiaryHandler):
             super().do_GET()
 
     def do_POST(self):
-        global generation
+        global generation, regeneration
         if self.headers.get("Origin") != f"http://127.0.0.1:{self.server.server_port}":
             self.reply_json({"error": "Open the dashboard using its 127.0.0.1 address."}, 403)
             return
@@ -158,7 +161,7 @@ class Handler(DiaryHandler):
 
 
 
-            elif self.path == "/api/generate":
+            elif self.path in ("/api/generate", "/api/regenerate"):
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 0 <= length <= 16384:
                     raise ValueError("Invalid generation request size")
@@ -167,7 +170,17 @@ class Handler(DiaryHandler):
                     if generation is not None and generation.poll() is None:
                         self.reply_json({"error": "Generation is already running."}, 409)
                         return
-                    settings = validate_settings(load_settings() if submitted == {} else submitted)
+                    target = None
+                    extra = []
+                    if self.path == "/api/regenerate":
+                        if not isinstance(submitted, dict) or set(submitted) != {"game", "timeline", "day"}:
+                            raise ValueError("Choose a daily diary entry")
+                        regeneration_target(DIRECTORY / "chronicles", **submitted)
+                        settings = validate_settings({**load_settings(), "game_id": submitted["game"]})
+                        target = submitted
+                        extra = ["--regenerate", target["timeline"], str(target["day"])]
+                    else:
+                        settings = validate_settings(load_settings() if submitted == {} else submitted)
                     if not settings["game_id"]:
                         raise ValueError("Set a game ID before generating.")
                     snapshot = DIRECTORY / "generation_settings.json"
@@ -176,7 +189,8 @@ class Handler(DiaryHandler):
                     progress.unlink(missing_ok=True)
                     generation = subprocess.Popen(
                         [sys.executable, "-u", str(DIRECTORY / "generate_chronicles.py"),
-                         "--settings", str(snapshot), "--progress-file", str(progress)], cwd=DIRECTORY)
+                         "--settings", str(snapshot), "--progress-file", str(progress), *extra], cwd=DIRECTORY)
+                    regeneration = target
                 self.reply_json({"started": True}, 202)
             else:
                 self.reply_json({"error": "Not found"}, 404)

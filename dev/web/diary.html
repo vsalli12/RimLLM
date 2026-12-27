@@ -25,7 +25,15 @@
     <div class="reader-controls">
       <select id="diary" aria-label="Diary" disabled><option>Choose a diary</option></select>
       <button type="button" class="quiet" id="refresh">Refresh</button>
+      <button type="button" class="quiet" id="regenerate" disabled
+              title="Rewrite this day’s prose and keep its title and story bits">Regenerate</button>
+      <input id="search" type="search" placeholder="Search this diary…" aria-label="Search this diary"
+             aria-controls="matches" autocomplete="off" disabled>
     </div>
+    <details id="search-results" hidden>
+      <summary><span id="match-count" role="status"></span></summary>
+      <div id="matches"></div>
+    </details>
     <div class="reader-panel">
       <nav class="page-nav" aria-label="Diary pages">
         <button type="button" class="quiet" id="previous" disabled>Previous</button>
@@ -46,21 +54,91 @@
 <script src="/generation-progress.js"></script>
 <script>
   const element = id => document.getElementById(id);
+  const regenerate = element('regenerate');
   if (location.pathname === '/') {
     element('generator-link').hidden = true;
     element('diary-link').href = '/';
-  } else {
-    refreshGeneration();
+    regenerate.hidden = true;
   }
   let diaries = [], page = 0;
+  let busy = false, pending = null;
   const selected = () => diaries[Number(element('diary').value)];
   const pageLabel = entry => entry.kind === 'prologue' ? 'Prologue' : `Day ${entry.day}${entry.page_title ? ': ' + entry.page_title : ''}`;
+  const search = element('search');
+  const results = element('search-results');
+  const matches = element('matches');
+  let pattern = null;
+
+  function highlight(node, text) {
+    node.replaceChildren();
+    let start = 0;
+    if (pattern) {
+      for (const match of text.matchAll(pattern)) {
+        const mark = document.createElement('mark');
+        mark.textContent = match[0];
+        node.append(text.slice(start, match.index), mark);
+        start = match.index + match[0].length;
+      }
+    }
+    node.append(text.slice(start));
+  }
+
+  function renderText() {
+    const entry = selected()?.entries[page];
+    highlight(element('heading'), entry ? pageLabel(entry) : '');
+    highlight(element('text'), entry?.text || '');
+    matches.querySelector('[aria-current]')?.removeAttribute('aria-current');
+    matches.querySelector(`[data-page="${page}"]`)?.setAttribute('aria-current', 'page');
+  }
+
+  function updateSearch() {
+    const query = search.value.trim();
+    // Escape the query so names and punctuation are matched literally.
+    pattern = query ? new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu') : null;
+    matches.replaceChildren();
+    results.hidden = !pattern || !selected();
+    if (results.hidden) return;
+
+    let total = 0;
+    selected().entries.forEach((entry, index) => {
+      const title = pageLabel(entry);
+      const first = entry.text.search(pattern);
+      const count = (title.match(pattern)?.length || 0) + (entry.text.match(pattern)?.length || 0);
+      if (!count) return;
+      total += count;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'quiet';
+      button.dataset.page = index;
+      const label = document.createElement('strong');
+      highlight(label, title);
+      const hits = document.createElement('span');
+      hits.textContent = count === 1 ? '1 match' : `${count} matches`;
+      const snippet = document.createElement('span');
+      const start = Math.max(0, first - 48);
+      const end = first < 0 ? 120 : first + query.length + 80;
+      highlight(snippet, (start ? '…' : '') + entry.text.slice(start, end) + (end < entry.text.length ? '…' : ''));
+      button.append(label, hits, snippet);
+      button.onclick = () => {
+        page = index;
+        showPage();
+        document.querySelector('article mark')?.scrollIntoView({block: 'center'});
+      };
+      matches.append(button);
+    });
+    const pages = matches.childElementCount;
+    element('match-count').textContent = total
+      ? `${total} ${total === 1 ? 'match' : 'matches'} across ${pages} ${pages === 1 ? 'page' : 'pages'}`
+      : 'No matches in this diary';
+    results.open = true;
+    matches.scrollTop = 0;
+  }
+
   function showPage() {
     const entries = selected()?.entries || [];
     const entry = entries[page];
     document.querySelector('article').hidden = !entry;
-    element('heading').textContent = entry ? pageLabel(entry) : '';
-    element('text').textContent = entry?.text || '';
+    renderText();
     element('signature').textContent = entry?.narrator_name ? `— ${entry.narrator_name}` : '';
     element('signature').hidden = !entry?.narrator_name;
     const scribble = element('scribble');
@@ -76,13 +154,58 @@
     element('day').value = String(page);
     element('previous').disabled = !entry || page === 0;
     element('next').disabled = !entry || page === entries.length - 1;
+    updateRegenerate();
   }
+
+  function updateRegenerate() {
+    const entry = selected()?.entries[page];
+    regenerate.disabled = busy || !!pending || !entry || entry.kind === 'prologue';
+  }
+
+  regenerate.onclick = async () => {
+    const diary = selected(), entry = diary.entries[page];
+    if (!confirm(`Regenerate day ${entry.day} of ${diary.title}? This replaces the prose and keeps the title and story bits.`)) return;
+    const target = {game: diary.game, timeline: diary.timeline, day: entry.day};
+    regenerate.disabled = true;
+    element('status').textContent = '';
+    try {
+      const response = await fetch('/api/regenerate', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(target)
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not start regeneration.');
+      pending = target;
+      refreshGeneration();
+    } catch (error) {
+      element('status').textContent = error.message;
+      updateRegenerate();
+    }
+  };
+
+  document.addEventListener('generationstatus', async ({detail: job}) => {
+    busy = job.running;
+    if (pending && !busy) {
+      const target = pending;
+      pending = null;
+      if (!Object.keys(target).every(key => job.regeneration?.[key] === target[key])) {
+        element('status').textContent = 'Could not verify regeneration. Refresh to check the diary.';
+      } else if (job.exit_code === 0) {
+        await refresh();
+        if (!element('status').textContent) element('status').textContent = `Day ${target.day} regenerated.`;
+      } else {
+        element('status').textContent = `Could not regenerate day ${target.day}. Check the server console.`;
+      }
+    }
+    updateRegenerate();
+  });
   function chooseDiary(savedDay) {
     const entries = selected()?.entries || [];
     element('diary').title = selected() ? `Game ${selected().game} / Timeline ${selected().timeline}` : '';
     element('day').replaceChildren(...entries.map((entry, i) => new Option(pageLabel(entry), i)));
     element('day').disabled = !entries.length;
     page = Math.max(0, entries.findIndex(entry => entry.day === savedDay));
+    search.disabled = !entries.length;
+    updateSearch();
     showPage();
   }
   async function refresh() {
@@ -110,6 +233,19 @@
   element('previous').onclick = () => { page--; showPage(); };
   element('next').onclick = () => { page++; showPage(); };
   element('refresh').onclick = refresh;
+  search.oninput = () => {
+    updateSearch();
+    renderText();
+  };
+  search.onkeydown = event => {
+    if (event.isComposing) return;
+    if (event.key === 'Enter') matches.firstElementChild?.click();
+    if (event.key === 'Escape') {
+      search.value = '';
+      search.oninput();
+    }
+  };
+  if (!regenerate.hidden) refreshGeneration();
   refresh();
 </script>
 </body>
