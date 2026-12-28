@@ -4,16 +4,19 @@ RimLLM is a RimWorld 1.6 and 1.7 mod and local companion app that records colony
 
 The diary teller is aware of the colony history, day's events and social, health and mood records. The diary teller is fleshed out to help personalize the story. 
 
-The LLM and the optional image generation runs locally. A GPU is needed with optimally 16GB VRAM. 
+The LLM and the optional image generati on runs locally. A GPU is needed with optimally 16GB VRAM. 
 
 ## Requirements
 
 - RimWorld 1.6 or 1.7 and the [Harmony](https://steamcommunity.com/sharedfiles/filedetails/?id=2009463077) mod for that version
 - Python 3.10 or newer and the packages in `requirements.txt`
 - [Ollama](https://ollama.com/) with a chat model for diary generation
-  * gemma3:12b is the recommended model to use
+  * [gemma3:12b](https://ollama.com/library/gemma3) runs well at 8GB
+  * [deepseek-v4.1-flash-1017:27b](https://ollama.com/eriktonon/deepseek-v4.1-flash-1017) produces very good results, but is ~17GB
 - ComfyUI is optional and only needed for diary illustrations
 - VoiceStudio with OmniVoice is optional for spoken diary entries
+
+The Ollama models must be loaded onto RAM/VRAM to operate. Optimally it should fit entirely on VRAM. 
 
 ## Installation
 
@@ -24,7 +27,7 @@ The LLM and the optional image generation runs locally. A GPU is needed with opt
 ## Use
 
 1. Start dev/main.py. This will start the local server to which RimWorld sends event data, and a dashboard.
-2. Load a colony with RimLLM mod enabled. To ensure the mod works, monitor the python console which should start printing out event data.
+2. Load a colony with RimLLM mod enabled. Ingame, a notification will be displayed if the local server seems to be offline.
 3. Ensure that the diary is picked up by someone.
 4. Choose an installed Ollama model under **Diary model**, then click **Generate** in the dashboard. Each run uses that model for all new text, including event cleanup, narrator backstories, and prompts for optional illustrations.
 
