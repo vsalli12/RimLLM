@@ -111,3 +111,14 @@ I think Arty is kidnapped at this point. Day 88 lists him kidnapped at 20:00. Se
 **Verified.** Both kidnapping notices remain in the Day 88 prompt. Later profiles placed Steroid and Arty off the map, unspawned and outside any caravan. The prompt builder skips their routine job and health updates while absent. Replaying Day 89 left only Rin and Barr in the active cast. The original database and diary pages are unchanged.
 
 **Health summaries.** Repeated wounds are grouped by affected body parts. A replacement limb makes the list of missing parts beneath it redundant. Rendering Arty's recovery record separately retained the peg leg, missing fingers, major flu, moderate blood loss and distinct clavicle and heart injuries. Replays also retained the Day 17 infection and Day 18 amputation.
+
+
+## Fight 8
+Kidnapping job starts do not produce an event, at least not recorded in the log. Relevant events:
+
+21:00
+- MAJOR EVENT: Rin was DOWNED by Mushroom [RAIDER].
+21:15
+- Rin was able to get up again. Still present: Crack (revolver) on sternum, Bruise (revolver) on torso, burns on 5 body parts, cuts on 4 body parts.
+
+In the middle of this, one of the raiders picked up Rin. When Rin was able to get up again, he escaped the kidnapping attempt. Carried events are pretty interesting so they shouldn't be omitted if they are. However not major events either.
