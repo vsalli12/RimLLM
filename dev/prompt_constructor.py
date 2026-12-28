@@ -864,14 +864,14 @@ def combat_timeline(events):
     for item, _, required, text in sorted(rows, key=lambda row: order(row[0])):
         if not text:
             continue
-        # Game tick zero is noon. Floor to the quarter hour after sorting.
+        # Game tick zero is noon. Floor to the hour after sorting.
         day, clock = divmod(item.time + DAY // 2, DAY)
-        quarter = clock // (HOUR // 4)
-        if previous != (day, quarter):
+        hour = clock // (HOUR)
+        if previous != (day, hour):
             if previous:
                 blocks.extend([["--- NEXT DAY ---"]] * (day - previous[0]))
-            blocks.append([f"{quarter // 4:02d}:{quarter % 4 * 15:02d}"])
-            previous = day, quarter
+            blocks.append([f"{hour:02d}h"])
+            previous = day, hour
         blocks[-1].append("- " + ("MAJOR EVENT: " if required else "") + text)
     return "\n\n".join("\n".join(block) for block in blocks) or "None recorded."
 
