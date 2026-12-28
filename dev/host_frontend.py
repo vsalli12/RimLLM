@@ -2,12 +2,16 @@
 import json
 import hashlib
 import re
+import threading
 from urllib.parse import quote, unquote, urlsplit
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from diary_settings import page_path
+import narration
 
 DIRECTORY = Path(__file__).resolve().parent
 PORT = 8766
+SPEECH_LOCK = threading.Lock()
 
 
 def image_file(url):
@@ -89,8 +93,74 @@ def load_diaries():
 
 
 class Handler(BaseHTTPRequestHandler):
+    def prepare_narration(self):
+        """The dashboard also coordinates GPU use with the diary generator."""
+
+    def reply_json(self, value, status=200):
+        body = json.dumps(value).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        if self.path != "/api/narrate":
+            self.reply_json({"error": "Not found"}, 404)
+            return
+        if self.headers.get("Origin") != f"http://127.0.0.1:{self.server.server_port}":
+            self.reply_json({"error": "Open the diary using its 127.0.0.1 address."}, 403)
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 4096:
+                raise ValueError("Invalid narration request")
+            value = json.loads(self.rfile.read(length))
+            if not isinstance(value, dict) or set(value) != {"game", "timeline", "day", "voice"}:
+                raise ValueError("Choose a diary page and voice")
+            voice = value.pop("voice")
+            page = page_path(DIRECTORY / "chronicles", **value)
+            output, text = narration.narration_file(page, voice)
+            if output.is_symlink():
+                raise ValueError("Invalid recording path")
+            if not output.exists():
+                if not SPEECH_LOCK.acquire(blocking=False):
+                    self.reply_json({"error": "Another narration is being generated. Try again shortly."}, 409)
+                    return
+                try:
+                    self.prepare_narration()
+                    narration.synthesize(page, voice, output, text)
+                except BlockingIOError as error:
+                    self.reply_json({"error": str(error)}, 409)
+                    return
+                finally:
+                    SPEECH_LOCK.release()
+            body = output.read_bytes()
+        except narration.VoiceError as error:
+            self.reply_json({"error": str(error)}, 502)
+            return
+        except (ValueError, KeyError, OSError) as error:
+            self.reply_json({"error": str(error)}, 400)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "audio/wav")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
-        if self.path in ("/theme.css", "/theme.js", "/web/theme.css", "/web/theme.js", "/generation-progress.js"):
+        if self.path == "/api/voices":
+            try:
+                self.reply_json({"voices": narration.profiles()})
+            except (narration.VoiceError, ValueError, KeyError) as error:
+                self.reply_json({"error": str(error)}, 502)
+            return
+        if self.path == "/generation-icons.png":
+            body = (DIRECTORY / "web/generation-icons.png").read_bytes()
+            content_type = "image/png"
+        elif self.path in ("/theme.css", "/theme.js", "/web/theme.css", "/web/theme.js", "/generation-progress.js", "/narration.js"):
             asset = self.path.rsplit("/", 1)[-1]
             body = (DIRECTORY / "web" / asset).read_bytes()
             content_type = "text/css; charset=utf-8" if self.path.endswith('.css') else "text/javascript; charset=utf-8"
@@ -123,7 +193,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    with HTTPServer(("127.0.0.1", PORT), Handler) as server:
+    with ThreadingHTTPServer(("127.0.0.1", PORT), Handler) as server:
         print(f"Read your diary at http://127.0.0.1:{PORT} — Ctrl+C to stop.", flush=True)
         try:
             server.serve_forever()

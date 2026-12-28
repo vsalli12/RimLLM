@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <title>Simple meal</title>
+  <path d="M4 10H44V38H4Z"/>
+  <path d="M9 15H39V33H9Z"/>
+  <path d="M31 24A7 7 0 1 1 17 24A7 7 0 1 1 31 24Z" fill="#fff" stroke="none"/>
+</svg>

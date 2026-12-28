@@ -92,3 +92,7 @@ The day 18 records already contain a medical job targeting Arty, a surgical cut 
 **Solution.** The recorder emits `quest.accepted` when a visible quest changes from unaccepted to accepted. The diary treats that decision as a major event. The title and quest ID identify the decision. This event alone does not establish exact terms or prove that nearby deliveries are rewards.
 
 **Verification.** The old records show the “Paid Forced Weather” offer on day 24 and the controller and delivery on day 25. The eight-day deadline was the offer window, not the duration of fog. The old records contain no acceptance event. Harmony loaded the new patch and a simulated acceptance reached the major events section. A new in-game acceptance still needs verification.
+
+
+## Day 88
+"At three AM, I fed another simple meal to a patient and spoke with Steroid again." The patient was Steroid. The job event probably doesn't have the name attached.

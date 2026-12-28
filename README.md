@@ -13,6 +13,7 @@ The LLM and the optional image generation runs locally. A GPU is needed with opt
 - [Ollama](https://ollama.com/) with a chat model for diary generation
   * gemma3:12b is the recommended model to use
 - ComfyUI is optional and only needed for diary illustrations
+- VoiceStudio with OmniVoice is optional for spoken diary entries
 
 ## Installation
 
@@ -32,6 +33,16 @@ Leave **Overwrite existing daily entries** unchecked to continue a diary after r
 To rewrite one entry, open **Diary** in the dashboard, select a day and click **Regenerate**. The saved model runs event cleanup again and rewrites the prose using the original title and story bits. The reader refreshes when the rewrite finishes. Other days and story memory stay unchanged. This works independently of the overwrite checkbox and does not run illustration generation. An illustration based on the old text stays on disk but the reader hides it when the text changes.
 
 To rebuild after changing the C# source, install the .NET 10 SDK and run `dotnet build --configuration Release`. The project detects the installed RimWorld version and writes to its assembly folder. Set `RimWorldDir` or `HarmonyDll` if those installations are outside their default Steam locations.
+
+## Diary narration
+
+Start VoiceStudio and wait for its local API to load. Open **Diary**, click **Refresh** to pick up saved voice profiles, then choose a voice and click **Narrate**. The reader remembers the voice for each diary in this browser. Playback starts when the recording is ready. If your browser blocks autoplay, press Play. Use **Save WAV** to download a copy.
+
+RimLLM sends only the page prose to the local speech engine, in English. It saves the WAV beside the entry in `dev/chronicles`. Selecting **Narrate** again with the same voice and text reuses the recording even if VoiceStudio is closed. Changing the voice or rewriting the prose creates a separate file on the next narration. Old recordings remain on disk.
+
+The default VoiceStudio address is `http://127.0.0.1:3900`. If you customized it, set `OMNIVOICE_PORT` and, if required, `OMNIVOICE_API_KEY` before starting RimLLM.
+
+To free GPU memory before a new recording, the dashboard asks Ollama to unload the last model used for diary generation in this server session. This can add a model reload to your next diary run. New speech and diary generation run one at a time. Cached recordings can play during generation.
 
 ## Diary wording and event filters
 

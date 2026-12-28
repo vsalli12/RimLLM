@@ -324,6 +324,9 @@ textarea {
 .feedback:empty { margin: 0; }
 
 .generation-progress {
+  display: flex;
+  align-items: center;
+  gap: .875rem;
   position: fixed;
   z-index: 2;
   inset: auto auto max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
@@ -337,6 +340,34 @@ textarea {
 }
 
 .generation-progress:empty { padding: 0; border: 0; }
+
+.generation-progress:not(:empty)::before {
+  content: "";
+  flex: 0 0 48px;
+  height: 48px;
+  background: url("/generation-icons.png") no-repeat 0 0 / 1584px 192px;
+}
+
+:root[data-theme="light"] .generation-progress::before { filter: invert(1); }
+
+/* Each row holds one item and its transition. Hold for 940ms, then
+   advance through 33 frames at 20ms each before switching rows. */
+@media (prefers-reduced-motion: no-preference) {
+  .generation-progress:not(:empty)::before {
+    animation: generation-spin 1.6s steps(33) infinite,
+               generation-item 6.4s steps(4) infinite;
+  }
+}
+
+@keyframes generation-spin {
+  0%, 58.75% { background-position-x: 0; }
+  100% { background-position-x: -1584px; }
+}
+
+@keyframes generation-item {
+  from { background-position-y: 0; }
+  to { background-position-y: -192px; }
+}
 
 .reader .shell { max-width: 49rem; }
 
@@ -398,6 +429,18 @@ textarea {
 
 #position:empty { display: none; }
 .page-nav:not(:has(#position:not(:empty))) { grid-template-columns: auto minmax(0, 1fr) auto; }
+
+.narration-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  margin-top: .75rem;
+}
+.narration-controls select { max-width: min(15rem, 65%); min-width: 0; }
+.narration-controls audio { flex: 1 1 16rem; min-width: 0; height: 2.65rem; }
+.narration-controls a { color: var(--ink); font: .8125rem var(--mono); }
+#speech-status:empty { display: none; }
 
 .reader article {
   margin-top: clamp(1.75rem, 5vw, 3rem);

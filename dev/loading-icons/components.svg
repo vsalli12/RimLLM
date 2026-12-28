@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <title>Components</title>
+  <path d="M9 9L15 4L26 15L37 5L39 8L34 14L39 14L41 26H38L44 32L35 41L30 36L29 42L23 41L19 44L12 38L6 43L4 40L13 32.3A8 8 0 0 1 16 19.58L16 17Z"/>
+  <path d="M16 17L26 15M34 14L29 20L30 36M38 26H30M13 32.3L16 36L23 36L23 41M12 38L15 35M16 19.58A8 8 0 1 1 13 32.3"/>
+</svg>

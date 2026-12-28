@@ -41,6 +41,15 @@
         <button type="button" class="quiet" id="next" disabled>Next</button>
         <span id="position"></span>
       </nav>
+      <div class="narration-controls">
+        <select id="voice" aria-label="Narration voice" disabled>
+          <option value="default">VoiceStudio default</option>
+        </select>
+        <button type="button" class="quiet" id="narrate" disabled>Narrate</button>
+        <audio id="narration" controls hidden aria-label="Diary narration"></audio>
+        <a id="download-narration" hidden>Save WAV</a>
+      </div>
+      <p class="feedback" id="speech-status" role="status"></p>
       <p class="feedback" id="status" role="status">Loading diary&hellip;</p>
       <article hidden>
         <h2 id="heading"></h2>
@@ -52,6 +61,7 @@
   </main>
   <div class="generation-progress" id="generation-progress" role="status"></div>
 <script src="/generation-progress.js"></script>
+<script src="/narration.js"></script>
 <script>
   const element = id => document.getElementById(id);
   const regenerate = element('regenerate');
@@ -154,6 +164,7 @@
     element('day').value = String(page);
     element('previous').disabled = !entry || page === 0;
     element('next').disabled = !entry || page === entries.length - 1;
+    window.diaryNarration?.show(selected(), entry);
     updateRegenerate();
   }
 
@@ -215,6 +226,7 @@
       const response = await fetch('/diaries');
       if (!response.ok) throw new Error('Unable to load diary');
       diaries = await response.json();
+      window.diaryNarration?.loadVoices();
       element('diary').replaceChildren(...diaries.map((diary, i) => {
         const option = new Option(diary.title || 'The colony diary', i);
         option.title = `Game ${diary.game} · Timeline ${diary.timeline}`;

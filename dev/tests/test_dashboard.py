@@ -15,6 +15,16 @@ from receiver import accept_batch, open_database
 
 
 class DashboardTests(unittest.TestCase):
+    def test_voicestudio_status(self):
+        service = ('voicestudio', main.SERVICES['voicestudio'])
+        with patch('main.narration.voice_api', return_value=b'{"status":"ok"}') as api:
+            self.assertEqual(main.service_status(service), ('voicestudio', {'online': True}))
+            api.assert_called_once_with('/health', timeout=2)
+            api.return_value = b'{}'
+            self.assertFalse(main.service_status(service)[1]['online'])
+            api.side_effect = main.narration.VoiceError('Offline')
+            self.assertFalse(main.service_status(service)[1]['online'])
+
     def test_validation(self):
         for bad in ({'game_id': '../escape'}, {'beginning_day': True},
                     {'ending_day': 1, 'beginning_day': 2}, {'model': ''},
@@ -121,6 +131,9 @@ class DashboardTests(unittest.TestCase):
                 self.assertIn(b'aria-label="Recorded games"', page)
                 self.assertIn(b'id="generation-progress"', urlopen(base+'/diary').read())
                 self.assertIn(b'/api/generation', urlopen(base+'/generation-progress.js').read())
+                with urlopen(base+'/generation-icons.png') as icons:
+                    self.assertEqual(icons.headers.get_content_type(), 'image/png')
+                    self.assertEqual(icons.read(8), b'\x89PNG\r\n\x1a\n')
                 self.assertIsInstance(json.load(urlopen(base+'/diaries')), list)
             finally:
                 server.shutdown()

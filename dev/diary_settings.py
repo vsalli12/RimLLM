@@ -37,14 +37,20 @@ def validate_settings(value, *, require_model=True):
     return result
 
 
-def regeneration_target(root, game, timeline, day):
+def page_path(root, game, timeline, day):
     if not all(isinstance(part, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,200}", part)
-               for part in (game, timeline)) or type(day) is not int or not 1 <= day <= 1000000:
-        raise ValueError("Choose a daily diary entry")
-    path = root / game / timeline / f"day{day:03d}.json"
+               for part in (game, timeline)) or type(day) is not int or not 0 <= day <= 1000000:
+        raise ValueError("Choose a diary entry")
+    path = root / game / timeline / ("prologue.json" if day == 0 else f"day{day:03d}.json")
     if not path.is_file() or path.resolve() != root.resolve() / game / timeline / path.name:
         raise ValueError("Diary entry not found")
     return path
+
+
+def regeneration_target(root, game, timeline, day):
+    if day == 0:
+        raise ValueError("Choose a daily diary entry")
+    return page_path(root, game, timeline, day)
 
 
 def load_settings(path=SETTINGS_PATH):

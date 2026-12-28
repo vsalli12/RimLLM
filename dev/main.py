@@ -4,13 +4,16 @@ import sqlite3
 import subprocess
 import sys
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from http.server import HTTPServer, ThreadingHTTPServer
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
+from http.client import HTTPException
 from urllib.parse import urlsplit, parse_qs
 
-from host_frontend import DIRECTORY, Handler as DiaryHandler
+import narration
+from host_frontend import DIRECTORY, SPEECH_LOCK, Handler as DiaryHandler
 from diary_settings import SETTINGS_PATH, load_settings, regeneration_target, validate_settings
 from receiver import open_database, make_handler
 from narrator_personality import narrators, write_backstory
@@ -20,23 +23,28 @@ SERVICES = {
     "receiver": "http://127.0.0.1:8765/health",
     "comfyui": "http://127.0.0.1:8188/system_stats",
     "ollama": "http://127.0.0.1:11434/api/tags",
+    "voicestudio": "/health",
 }
 LOCK = threading.Lock()
 generation = None
+last_diary_model = None
 regeneration = None
 PROGRESS_FILENAME = "generation_progress.json"
 
 
 def service_status(item):
-    name, url = item
+    name, endpoint = item
     try:
-        with urlopen(url, timeout=2) as response:
+        if name == "voicestudio":
+            data = json.loads(narration.voice_api(endpoint, timeout=2))
+            return name, {"online": data["status"] == "ok"}
+        with urlopen(endpoint, timeout=2) as response:
             body = response.read()
         result = {"online": True}
         if name == "ollama":
             result["models"] = [m["name"] for m in json.loads(body)["models"]]
         return name, result
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, narration.VoiceError):
         return name, {"online": False}
 
 
@@ -54,20 +62,45 @@ def generation_status():
         return job
 
 
+def release_diary_model(model):
+    """Ollama acknowledges an unload before the runner has finished exiting."""
+    api = "http://127.0.0.1:11434/api"
+
+    def loaded():
+        with urlopen(api + "/ps", timeout=2) as response:
+            return any(item["name"] in (model, model + ":latest")
+                       for item in json.load(response)["models"])
+
+    try:
+        if not loaded():
+            return
+        data = json.dumps({"model": model, "keep_alive": 0}).encode()
+        request = Request(api + "/generate", data, {"Content-Type": "application/json"})
+        with urlopen(request, timeout=5) as response:
+            response.read()
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and loaded():
+            time.sleep(.2)
+    except (OSError, HTTPException, ValueError, KeyError, TypeError):
+        # Speech also works when Ollama is offline.
+        return
+
+
 class Handler(DiaryHandler):
+    def prepare_narration(self):
+        global last_diary_model
+        with LOCK:
+            if generation is not None and generation.poll() is None:
+                raise BlockingIOError("Wait for diary generation to finish before narrating a new page.")
+            model = last_diary_model
+            last_diary_model = None
+        if model:
+            release_diary_model(model)
+
     def log_request(self, code="-", size="-"):
         if code == 200 and self.command == "GET" and self.path in ("/api/generation", "/api/status"):
             return
         super().log_request(code, size)
-
-    def reply_json(self, value, status=200):
-        body = json.dumps(value).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(body)
 
     def do_GET(self):
         if self.path == "/api/games":
@@ -103,7 +136,7 @@ class Handler(DiaryHandler):
 
             
         elif self.path == "/api/status":
-            with ThreadPoolExecutor(max_workers=3) as pool:
+            with ThreadPoolExecutor(max_workers=len(SERVICES)) as pool:
                 services = dict(pool.map(service_status, SERVICES.items()))
             self.reply_json({"services": services, "generation": generation_status()})
 
@@ -122,7 +155,9 @@ class Handler(DiaryHandler):
             super().do_GET()
 
     def do_POST(self):
-        global generation, regeneration
+        global generation, regeneration, last_diary_model
+        if self.path == "/api/narrate":
+            return super().do_POST()
         if self.headers.get("Origin") != f"http://127.0.0.1:{self.server.server_port}":
             self.reply_json({"error": "Open the dashboard using its 127.0.0.1 address."}, 403)
             return
@@ -167,6 +202,9 @@ class Handler(DiaryHandler):
                     raise ValueError("Invalid generation request size")
                 submitted = json.loads(self.rfile.read(length)) if length else {}
                 with LOCK:
+                    if SPEECH_LOCK.locked():
+                        self.reply_json({"error": "Wait for narration to finish before generating."}, 409)
+                        return
                     if generation is not None and generation.poll() is None:
                         self.reply_json({"error": "Generation is already running."}, 409)
                         return
@@ -191,6 +229,7 @@ class Handler(DiaryHandler):
                         [sys.executable, "-u", str(DIRECTORY / "generate_chronicles.py"),
                          "--settings", str(snapshot), "--progress-file", str(progress), *extra], cwd=DIRECTORY)
                     regeneration = target
+                    last_diary_model = settings["model"]
                 self.reply_json({"started": True}, 202)
             else:
                 self.reply_json({"error": "Not found"}, 404)

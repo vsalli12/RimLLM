@@ -26,6 +26,7 @@
       <li>Receiver <span class="state" id="receiver">Checking&hellip;</span></li>
       <li>Ollama <span class="state" id="ollama">Checking&hellip;</span></li>
       <li>ComfyUI <span class="state" id="comfyui">Checking&hellip;</span></li>
+      <li>VoiceStudio <span class="state" id="voicestudio">Checking&hellip;</span></li>
     </ul>
     <section class="settings-section" aria-labelledby="settings-heading">
       <h2 id="settings-heading">Settings</h2>
@@ -197,11 +198,11 @@ gameOptions.addEventListener('toggle', async () => {
 async function refresh() {
   try {
     const data = await api('/api/status');
-    for (const [name, status] of Object.entries(data.services)) showService(name, status.online);
+    for (const state of document.querySelectorAll('.services .state')) showService(state.id, data.services[state.id]?.online);
     availableModels = data.services.ollama.models || [];
     updateModelOptions();
   } catch (error) {
-    for (const name of ['receiver', 'comfyui', 'ollama']) showService(name);
+    for (const state of document.querySelectorAll('.services .state')) showService(state.id);
   } finally {
     setTimeout(refresh, 5000);
   }
