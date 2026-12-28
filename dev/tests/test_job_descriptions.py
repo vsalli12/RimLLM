@@ -13,6 +13,16 @@ def job_event(identifier, target=None, initial=False, pawn="p"):
 
 
 class JobDescriptionTests(unittest.TestCase):
+    def test_feed_patient_uses_second_target_and_keeps_job_status(self):
+        item = job_event("FeedPatient", "simple meal")
+        job = item.data["current_job"]
+        job["target_b"] = {"kind": "pawn", "label": "Steroid"}
+        self.assertEqual(item.readable(), "Worm started feeding a simple meal to Steroid.")
+        job["target_b"] = {"kind": "pawn", "thing_id": "q"}
+        self.assertIn(item.names["q"], item.readable())
+        job["target_b"] = None
+        self.assertIn("to a patient", item.readable())
+
     def test_patient_bill_is_major_and_does_not_claim_success(self):
         operation = job_event("DoBill", "Sam")
         operation.data["current_job"]["target_a"]["kind"] = "pawn"

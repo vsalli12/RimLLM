@@ -110,6 +110,22 @@ class GenerateChroniclesTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'not found'):
             game_timeline(records, 'game', 'missing')
 
+    @patch("generate_chronicles.requests.post")
+    def test_daily_output_keeps_palette_out_of_prose(self, post):
+        events = [event(1, 1, kind="pawn.profile", data=dict(
+            pawn_id="a", name="Shift", is_humanlike=True, hostile_to_player=True)),
+            event(1, 2, kind="pawn.observed", data={"pawn_id": "a"})]
+        text = "Shift came alone."
+        post.return_value.json.return_value = {"message": {"content": json.dumps(
+            {"chronicle": text, "story_bits": []})}}
+        with tempfile.TemporaryDirectory() as temp:
+            generate_days(events, temp, 1, model=MODEL)
+            path = Path(temp) / "day001.json"
+            entry = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(entry["pawns"], [{"pawn_id": "a", "name": "Shift", "alignment": "hostile"}])
+            self.assertEqual(entry["chronicle"], text)
+            self.assertEqual(path.with_suffix(".txt").read_text(encoding="utf-8"), text + "\n")
+
     def test_stops_at_gap_and_passes_memory_to_next_day(self):
         reply = Mock()
         reply.json.return_value = {"message": {"content": json.dumps({"chronicle": "Our diary.", "story_bits": ["We welcomed a visitor."]})}}

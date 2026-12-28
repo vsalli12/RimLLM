@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 SETTINGS_PATH = Path(__file__).with_name("diary_settings.json")
-DEFAULTS = dict(game_id="", beginning_day=1, ending_day=None,
+DEFAULTS = dict(game_id="", mode="daily", beginning_day=1, ending_day=None,
                 model="", context_tokens=16384, output_tokens=4096,
                 force_generate_new=False, generate_scribbles=False)
 
@@ -15,6 +15,8 @@ def validate_settings(value, *, require_model=True):
     if not isinstance(value, dict) or set(value) - set(DEFAULTS):
         raise ValueError("Unrecognized settings")
     result = {**DEFAULTS, **value}
+    if result["mode"] not in ("daily", "combat"):
+        raise ValueError("Choose Daily Diary or Combat Diary")
     for key in ("game_id", "model"):
         if not isinstance(result[key], str) or len(result[key]) > 200:
             raise ValueError(f"Invalid {key}")

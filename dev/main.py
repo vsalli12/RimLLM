@@ -13,6 +13,7 @@ from http.client import HTTPException
 from urllib.parse import urlsplit, parse_qs
 
 import narration
+import combat
 from host_frontend import DIRECTORY, SPEECH_LOCK, Handler as DiaryHandler
 from diary_settings import SETTINGS_PATH, load_settings, regeneration_target, validate_settings
 from receiver import open_database, make_handler
@@ -54,9 +55,13 @@ def generation_status():
         job = {"running": generation is not None and code is None, "exit_code": code}
         if regeneration is not None:
             job["regeneration"] = regeneration
-        if job["running"]:
+        if job["running"] or code == 0:
             try:
-                job["progress"] = json.loads((DIRECTORY / PROGRESS_FILENAME).read_text(encoding="utf-8"))
+                progress = json.loads((DIRECTORY / PROGRESS_FILENAME).read_text(encoding="utf-8"))
+                if job["running"]:
+                    job["progress"] = progress
+                elif progress.get("writing"):
+                    job["writing"] = progress["writing"]
             except (OSError, ValueError):
                 pass
         return job
@@ -115,6 +120,13 @@ class Handler(DiaryHandler):
                 self.reply_json({"games": games})
             except sqlite3.Error:
                 self.reply_json({"error": "Could not read recorded games."}, 500)
+        elif urlsplit(self.path).path == "/api/encounters":
+            game = parse_qs(urlsplit(self.path).query).get("game_id", [""])[0]
+            try:
+                fights = combat.preview(DIRECTORY / "events.sqlite3", game)
+                self.reply_json({"encounters": [{k: v for k, v in f.items() if k != "actors"} for f in fights]})
+            except (ValueError, sqlite3.Error) as error:
+                self.reply_json({"error": str(error)}, 400)
         elif urlsplit(self.path).path == "/api/personalities":
             try:
                 game_id = parse_qs(urlsplit(self.path).query).get('game_id', [''])[0]
@@ -198,7 +210,7 @@ class Handler(DiaryHandler):
 
             elif self.path in ("/api/generate", "/api/regenerate"):
                 length = int(self.headers.get("Content-Length", "0"))
-                if not 0 <= length <= 16384:
+                if not 0 <= length <= 100000:
                     raise ValueError("Invalid generation request size")
                 submitted = json.loads(self.rfile.read(length)) if length else {}
                 with LOCK:
@@ -218,7 +230,14 @@ class Handler(DiaryHandler):
                         target = submitted
                         extra = ["--regenerate", target["timeline"], str(target["day"])]
                     else:
+                        if not isinstance(submitted, dict):
+                            raise ValueError("Invalid generation settings")
+                        ids = submitted.pop("encounter_ids", None)
                         settings = validate_settings(load_settings() if submitted == {} else submitted)
+                        if settings["mode"] == "combat":
+                            if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and i for i in ids):
+                                raise ValueError("Select at least one completed encounter.")
+                            settings["encounter_ids"] = ids
                     if not settings["game_id"]:
                         raise ValueError("Set a game ID before generating.")
                     snapshot = DIRECTORY / "generation_settings.json"

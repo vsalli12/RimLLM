@@ -5,20 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>RimLLM</title>
   <link rel="stylesheet" href="/theme.css">
-  <script src="/theme.js"></script>
 </head>
 <body class="dashboard">
   <header class="masthead">
     <div class="shell masthead-inner">
       <span class="wordmark">RimLLM</span>
       <h1>Settings</h1>
-      <div class="masthead-actions">
-        <nav class="site-nav" aria-label="Main">
-          <a href="/" aria-current="page">Settings</a>
-          <a href="/diary">Diary</a>
-        </nav>
-        <button type="button" class="quiet" id="theme-toggle">Day mode</button>
-      </div>
+      <nav class="site-nav" aria-label="Main">
+        <a href="/" aria-current="page">Settings</a>
+        <a href="/diary">Diary</a>
+      </nav>
     </div>
   </header>
   <main class="shell">
@@ -31,6 +27,12 @@
     <section class="settings-section" aria-labelledby="settings-heading">
       <h2 id="settings-heading">Settings</h2>
       <form id="settings">
+        <label>Diary mode
+          <select name="mode">
+            <option value="daily">Daily Diary</option>
+            <option value="combat">Combat Diary</option>
+          </select>
+        </label>
         <div class="fields">
           <div>
             <label for="game-id">Game ID</label>
@@ -59,8 +61,16 @@
         </div>
         <div class="checks">
           <label><input name="generate_scribbles" type="checkbox"> Generate illustrations</label>
-          <label><input name="force_generate_new" type="checkbox"> Overwrite existing daily entries</label>
+          <label><input name="force_generate_new" type="checkbox"> Overwrite existing entries in this mode</label>
         </div>
+        <section id="combat" hidden aria-label="Encounter selection">
+          <div class="actions">
+            <button type="button" class="quiet" id="scan">Find encounters</button>
+            <button type="button" class="quiet" id="toggle-battles" hidden>Clear selection</button>
+          </div>
+          <p class="feedback" role="status" id="battle-status"></p>
+          <div id="battles"></div>
+        </section>
         <div class="actions">
           <button type="button" id="generate" disabled>Save &amp; generate</button>
           <button type="submit" class="quiet" id="save" disabled>Save settings</button>
@@ -99,7 +109,79 @@ const modelOptions = document.querySelector('#model-options');
 let availableModels = [];
 let displayedModels = null;
 let loaded=false, busy=false, running=false;
-function buttons(){document.querySelector('#save').disabled=!loaded||busy;generate.disabled=!loaded||busy||running;}
+const mode = form.elements.mode, battles = document.querySelector('#battles');
+const scan = document.querySelector('#scan'), toggleBattles = document.querySelector('#toggle-battles');
+const battleStatus = document.querySelector('#battle-status');
+let scanRequest = 0;
+const selectedBattles = () => [...battles.querySelectorAll('input:checked')].map(box => box.value);
+function buttons() {
+  document.querySelector('#save').disabled = !loaded || busy;
+  generate.disabled = !loaded || busy || running || (mode.value === 'combat' && !selectedBattles().length);
+}
+function resetBattles() {
+  scanRequest++;
+  document.querySelector('#combat').hidden = mode.value !== 'combat';
+  battles.replaceChildren();
+  toggleBattles.hidden = true;
+  scan.disabled = false;
+  battleStatus.textContent = 'Completed fights qualify with a human death or confirmed kidnapping. Each selection gets one chapter.';
+  buttons();
+}
+for (const field of [mode, gameId, form.elements.beginning_day, form.elements.ending_day]) {
+  field.addEventListener('input', resetBattles);
+}
+function countBattles() {
+  const count = selectedBattles().length;
+  const total = battles.querySelectorAll('input:enabled').length;
+  toggleBattles.hidden = !total;
+  toggleBattles.textContent = count ? 'Clear selection' : 'Select all';
+  battleStatus.textContent = battles.childElementCount
+    ? `${count} of ${total} available encounters selected.`
+    : 'No completed encounters with a human death or confirmed kidnapping in this range.';
+  buttons();
+}
+battles.onchange = countBattles;
+toggleBattles.onclick = () => {
+  const select = !selectedBattles().length;
+  for (const box of battles.querySelectorAll('input:enabled')) box.checked = select;
+  countBattles();
+};
+scan.onclick = async () => {
+  resetBattles();
+  const request = scanRequest;
+  const settings = values();
+  if (!settings.game_id.trim()) { battleStatus.textContent = 'Choose a recorded game first.'; return; }
+  scan.disabled = true;
+  battleStatus.textContent = 'Reading the latest save history…';
+  try {
+    const data = await api('/api/encounters?game_id=' + encodeURIComponent(settings.game_id.trim()));
+    if (request !== scanRequest) return;
+    for (const fight of data.encounters) {
+      if (fight.day < settings.beginning_day || (settings.ending_day && fight.day > settings.ending_day)) continue;
+      const row = document.createElement('label'), box = document.createElement('input');
+      box.type = 'checkbox';
+      box.value = fight.id;
+      box.disabled = !fight.carried;
+      box.checked = !box.disabled;
+      const title = document.createElement('span'), times = document.createElement('small');
+      title.textContent = `Battle ${fight.number} · ${fight.reason}`;
+      const kidnapped = Object.values(fight.kidnappings);
+      times.textContent = fight.label
+        + (fight.human_deaths ? ` · ${fight.human_deaths} human death${fight.human_deaths === 1 ? '' : 's'}` : '')
+        + (kidnapped.length ? ' · Kidnapped — ' + kidnapped.join(', ') : '')
+        + (fight.uncertain ? ' · Estimated ending (' + fight.estimates.join(', ') + ')' : '')
+        + (!fight.carried ? ' · No diary carrier' : '');
+      title.append(times);
+      row.append(box, title);
+      battles.append(row);
+    }
+    countBattles();
+  } catch (error) {
+    if (request === scanRequest) battleStatus.textContent = error.message;
+  } finally {
+    if (request === scanRequest) scan.disabled = false;
+  }
+};
 async function api(path,body){const response=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Error(data.error||'Request failed');return data;}
 function values(){const data={};for(const el of form.elements){if(!el.name)continue;data[el.name]=el.type==='checkbox'?el.checked:el.type==='number'?(el.value===''?null:Number(el.value)):el.value;}return data;}
 async function save(start) {
@@ -107,10 +189,11 @@ async function save(start) {
   busy = true;
   buttons();
   try {
+    const ids = selectedBattles();
     const saved = await api('/api/settings', values());
     message.textContent = 'Settings saved.';
     if (start) {
-      await api('/api/generate', saved);
+      await api('/api/generate', saved.mode === 'combat' ? {...saved, encounter_ids: ids} : saved);
       running = true;
       message.textContent = '';
       job.textContent = '';
@@ -207,7 +290,7 @@ async function refresh() {
     setTimeout(refresh, 5000);
   }
 }
-api('/api/settings').then(data=>{for(const [key,value] of Object.entries(data)){const el=form.elements.namedItem(key);if(el.type==='checkbox')el.checked=value;else el.value=value??'';}loaded=true;buttons();}).catch(error=>message.textContent='Could not load settings: '+error.message);
+api('/api/settings').then(data=>{for(const [key,value] of Object.entries(data)){const el=form.elements.namedItem(key);if(el.type==='checkbox')el.checked=value;else el.value=value??'';}loaded=true;resetBattles();}).catch(error=>message.textContent='Could not load settings: '+error.message);
 refresh();
 document.addEventListener('generationstatus', ({detail}) => {
   running = detail.running;

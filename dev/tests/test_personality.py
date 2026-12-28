@@ -71,9 +71,8 @@ class PersonalityTests(unittest.TestCase):
                 with patch('main.generation',process), self.assertRaises(HTTPError) as error:
                     urlopen(request())
                 self.assertEqual(error.exception.code,409)
-                for asset in ('theme.css','theme.js'):
-                    with urlopen(base+'/'+asset) as response:
-                        self.assertEqual(response.status,200)
+                with urlopen(base+'/theme.css') as response:
+                    self.assertIn(b'color-scheme: dark', response.read())
         finally:
             server.shutdown();server.server_close();thread.join()
 

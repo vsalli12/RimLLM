@@ -6,7 +6,7 @@ SKIPPED_LETTER_TYPES = {"RitualOpportunity", "FuneralOpportunity"}
 SKIPPED_LETTER_LABELS = set()  # Exact titles, e.g. {"Tutorial reminder"}
 SKIPPED_INTERACTIONS = set()
 SKIPPED_JOBS = {"GotoWander", "Wait_MaintainPosture", "Wait_Wander", "Goto", "Wait_Combat",
-                "UnloadYourHauledInventory"}
+                "UnloadYourHauledInventory", "IdleWhileDespawned"}
 
 # Patterns are case-insensitive, after removing formatting and normalizing whitespace.
 # A match here drops the whole notification. Named rituals often have custom titles.
@@ -132,7 +132,7 @@ JOB_DESCRIPTIONS = {
     "CarryToEntityHolder": ("carrying an entity to containment", "target:"),
     "EscortPrisonerToBed": ("escorting a prisoner to bed", "target:"),
     "TendPatient": ("tending", ""),
-    "FeedPatient": ("feeding a patient", "target:"),
+    "FeedPatient": ("feeding a patient", ""),
     "DeliverFood": ("delivering food", "target:"),
     "PrisonerAttemptRecruit": ("trying to recruit a prisoner", "target:"),
     "PrisonerEnslave": ("trying to enslave a prisoner", "target:"),

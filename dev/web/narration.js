@@ -76,7 +76,7 @@ window.diaryNarration = (() => {
         if (page !== entry) return;
         url = URL.createObjectURL(blob);
         audio.src = download.href = url;
-        download.download = entry.day ? `day${String(entry.day).padStart(3, '0')}.wav` : 'prologue.wav';
+        download.download = entry.day ? `${entry.kind === 'battle' ? 'battle' : 'day'}${String(entry.day).padStart(3, '0')}.wav` : 'prologue.wav';
         audio.hidden = download.hidden = false;
         status.textContent = '';
       } catch (error) {

@@ -1,6 +1,6 @@
 """Generate consecutive daily chronicles. Edit the settings below, then run this file."""
 import argparse
-from functools import partial
+from generation_progress import progress
 import json
 from pathlib import Path
 import shutil
@@ -11,9 +11,10 @@ import requests
 import RAG_main
 from image_generation import ensure_entry_scribble
 from prompt_constructor import BACKSTORY_CACHE, build_document
-from story_memory import lineage, load_memory, parse_story, save_story
+from combat import game_timeline, detect, encounter_records
+from story_memory import load_memory, parse_story, save_story
 from diary_book import ensure_book, generate_prologue, write_json
-from diary_settings import load_settings, regeneration_target, selected_model
+from diary_settings import validate_settings, regeneration_target, selected_model
 from ollama_runtime import inference_options, report_speed
 
 # Settings: GAME_ID is the packets' playthrough_id, not a session index.
@@ -30,42 +31,18 @@ FORCE_GENERATE_NEW = False
 GENERATE_SCRIBBLES = False
 
 
-def game_timeline(events, game_id, session_id=None, *, checkpoints=None):
-    """Use a selected session (latest by default) and its saved ancestors."""
-    game = [e for e in events if e.get("playthrough_id") == game_id]
-    if not game:
-        raise ValueError(f"No events found for GAME_ID {game_id}")
-    starts = [e for e in game if e["type"] == "session.started"]
-    latest_session = session_id or (starts[-1] if starts else game[-1])["session_id"]
-    if not any(e['session_id'] == latest_session for e in game):
-        raise ValueError(f"Session {latest_session} not found in game {game_id}")
-    allowed = lineage(game, game_id, latest_session)
-    timeline = []
-    # Treat this selected save history as one continuous timeline for the existing builder.
-    # SQLite records are never modified. A day spanning a reload gets one chronicle.
-    for session_id in reversed(list(allowed)):
-        part = sorted((e for e in game if e["session_id"] == session_id
-                       and e["sequence"] <= allowed[session_id]), key=lambda e: e["sequence"])
-        for event in part:
-            timeline.append({**event, "session_id": latest_session, "sequence": len(timeline) + 1})
-        # Story memory uses these continuous sequence numbers, not per-session ones.
-        if checkpoints is not None:
-            checkpoints[session_id] = len(timeline)
-    return latest_session, timeline
-
-
 def within_save(record, checkpoints):
     return (record["session_id"] in checkpoints
             and 0 < (record.get("source_end_sequence") or 0) <= checkpoints[record["session_id"]])
 
 
-def continue_diary(root, checkpoints):
+def continue_diary(root, checkpoints, prefix=""):
     """Keep the same book across reloads. Fork only when a save excludes written days."""
     current = next(reversed(checkpoints))
-    output = root / current
+    output = root / (prefix + current)
     sources = []
     for session in reversed(checkpoints):
-        folder = root / session
+        folder = root / (prefix + session)
         if not folder.is_dir():
             continue
         records = load_memory(folder / "story_memory.json")
@@ -120,7 +97,7 @@ def illustrate_entry(path, *, model):
               f"Retry with image_generation.py on {path}", flush=True)
 
 
-def draft_day(events, day, stem, memory_path, model, checkpoints, original=None):
+def draft_day(events, day, stem, memory_path, model, checkpoints, original=None, *, encounter=None):
     memory = load_memory(memory_path)
     if checkpoints:
         # Only remap verified history for the flattened prompt. Keep its origin on disk.
@@ -129,7 +106,7 @@ def draft_day(events, day, stem, memory_path, model, checkpoints, original=None)
                   if r["session_id"] == current or within_save(r, checkpoints)]
     document = build_document(events, day=day, memory=memory,
                               backstory_cache=BACKSTORY_CACHE, model=model, context_tokens=CONTEXT_TOKENS,
-                              prose_only=original is not None)
+                              prose_only=original is not None, encounter=encounter)
     if not document["sessions"]:
         print(f"Skipping day {day}: no events were recorded while the diary was carried.", flush=True)
         return None
@@ -139,25 +116,34 @@ def draft_day(events, day, stem, memory_path, model, checkpoints, original=None)
     prompt = dict(session["prompt"])
     if original is not None:
         fixed = {"page_title": original.get("page_title"), "story_bits": original.get("story_bits", [])}
-        prompt["user"] += ("\n\nRewrite only this day's prose. Keep it consistent with the existing "
+        prompt["user"] += ("\n\nRewrite only this entry's prose. Keep it consistent with the existing "
                            "title and story bits below. Do not repeat the title or output story bits.\n"
                            + json.dumps(fixed, ensure_ascii=False))
     raw_log = session["event_log"]
     if not raw_log or prompt["user"].count(raw_log) != 1:
         raise ValueError(f"Day {day}: cannot locate a unique event-log section")
     stem.with_suffix(".events.raw.txt").write_text(raw_log, encoding="utf-8")
-    cleaned_log = RAG_main.clean_event_log(raw_log, model=model, context_tokens=CONTEXT_TOKENS)
+    progress.stage("Cleaning events")
+    if encounter:
+        cleaned_log = RAG_main.clean_combat_log(raw_log, session["forces"], model=model,
+                                               context_tokens=CONTEXT_TOKENS)
+    else:
+        cleaned_log = RAG_main.clean_event_log(raw_log, model=model, context_tokens=CONTEXT_TOKENS)
     if not isinstance(cleaned_log, str) or not cleaned_log.strip():
         raise ValueError(f"Day {day}: event cleanup returned no text")
     stem.with_suffix(".events.cleaned.txt").write_text(cleaned_log, encoding="utf-8")
+    heading = "Encounter and aftermath" if encounter else "Today's events"
     prompt["user"] = prompt["user"].replace(
-        raw_log, "Today's events (cleaned from recorded events):\n" + cleaned_log.strip(), 1)
+        raw_log, heading + " (cleaned from recorded events):\n" + cleaned_log.strip(), 1)
+    progress.stage("Adding context")
     enriched_prompt = RAG_main.add_context(prompt["user"])
 
     stem.with_suffix(".prompt.txt").write_text(
         prompt["system"] + "\n\n" + enriched_prompt + "\n", encoding="utf-8")
-    print(f"Generating day {day} ({session['event_count']} recorded events)...", flush=True)
+    unit = "battle" if encounter else "day"
+    print(f"Generating {unit} {day} ({session['event_count']} recorded events)...", flush=True)
 
+    progress.stage("Writing entry")
     response = requests.post(
         OLLAMA_URL,
         json={"model": model, "messages": [
@@ -170,6 +156,7 @@ def draft_day(events, day, stem, memory_path, model, checkpoints, original=None)
     response.raise_for_status()
     payload = response.json()
     report_speed(payload)
+    progress.stage("Saving entry")
     content = payload["message"]["content"]
     # Keep the model response even if it is malformed, then stop rather than skip a day.
     stem.with_suffix(".response.txt").write_text(content, encoding="utf-8")
@@ -190,7 +177,7 @@ def draft_day(events, day, stem, memory_path, model, checkpoints, original=None)
 
 
 def generate_days(events, output_directory, beginning_day, ending_day=None, *, model, report_progress=None,
-                  checkpoints=None):
+                  checkpoints=None, encounters=None):
     if beginning_day < 1:
         raise ValueError("BEGINNING_DAY must be at least 1")
     output_directory = Path(output_directory)
@@ -200,33 +187,48 @@ def generate_days(events, output_directory, beginning_day, ending_day=None, *, m
     stop_day = beginning_day
     while stop_day in recorded_days and (ending_day is None or stop_day <= ending_day):
         stop_day += 1
-    for day in range(beginning_day, stop_day):
+    # Combat books use the chronological battle number as the existing page key.
+    pages = range(beginning_day, stop_day) if encounters is None else list(encounters)
+    for index, day in enumerate(pages, 1):
+        encounter = encounters[day] if encounters else None
         if report_progress is not None:
-            report_progress(day, stop_day - 1)
+            if encounter:
+                report_progress(index, len(pages))
+            else:
+                report_progress(day, stop_day - 1)
         stem = output_directory / f"day{day:03d}"
+        if encounter and stem.with_suffix(".json").exists():
+            saved = json.loads(stem.with_suffix(".json").read_text(encoding="utf-8"))
+            if saved.get("encounter", {}).get("id") != encounter["id"]:
+                raise ValueError("Battle numbering changed on this save. Refusing to replace another battle.")
         if stem.with_suffix(".json").exists() and not FORCE_GENERATE_NEW:
             print(f"Skipping day {day}: {stem.with_suffix('.json')} already exists.", flush=True)
             illustrate_entry(stem.with_suffix(".json"), model=model)
             continue
-        day_events = (e for e in events if e.get("game_day") == day)
+        day_events = encounter_records(events, encounter) if encounter else (
+            e for e in events if e.get("game_day") == day)
         stem.with_suffix(".raw_event_log.txt").write_text(
             "\n".join(json.dumps(e, ensure_ascii=False) for e in day_events) + "\n",
             encoding="utf-8",
         )
 
-        draft = draft_day(events, day, stem, memory_path, model, checkpoints)
+        draft = draft_day(events, day, stem, memory_path, model, checkpoints, encounter=encounter)
         if draft is None:
             continue
         session, story = draft
         stem.with_suffix(".json").write_text(
             json.dumps({"day": day, "game_id": session["playthrough_id"],
                         "session_id": session["session_id"], "model": model, **story,
-                        "narrator_name": session.get("narrator_name", "")},
+                        "narrator_name": session.get("narrator_name", ""),
+                        "pawns": session["pawns"],
+                        **({"encounter": encounter} if encounter else {})},
                        ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         stem.with_suffix(".txt").write_text(story["chronicle"] + "\n", encoding="utf-8")
         save_story(story, session, day, memory_path)
         print(f"Saved {stem.with_suffix('.txt')}", flush=True)
         illustrate_entry(stem.with_suffix(".json"), model=model)
+    if encounters is not None:
+        return
     if stop_day in recorded_days:
         print(f"Stopping at day {stop_day} because ENDING_DAY={ending_day}.", flush=True)
     else:
@@ -256,25 +258,20 @@ def regenerate_page(events, path, *, model):
     # Stage the new logs and prose so a failed cleanup or malformed response leaves the page intact.
     with tempfile.TemporaryDirectory(dir=path.parent) as temp:
         stem = Path(temp) / path.stem
-        draft = draft_day(timeline, day, stem, memory_path, model, checkpoints, original)
+        draft = draft_day(timeline, day, stem, memory_path, model, checkpoints, original,
+                          encounter=original.get("encounter"))
         if draft is None:
             raise ValueError("No recorded events for this diary page")
-        _, story = draft
+        session, story = draft
         if path.read_bytes() != original_bytes:
             raise ValueError("Diary page changed during regeneration")
-        write_json(stem.with_suffix(".json"), {**original, "chronicle": story["chronicle"]})
+        updated = {**original, "chronicle": story["chronicle"]}
+        if session["pawns"] or "pawns" in original:
+            updated["pawns"] = session["pawns"]
+        write_json(stem.with_suffix(".json"), updated)
         stem.with_suffix(".txt").write_text(story["chronicle"] + "\n", encoding="utf-8")
         for suffix in (".events.raw.txt", ".events.cleaned.txt", ".prompt.txt", ".response.txt", ".txt", ".json"):
             stem.with_suffix(suffix).replace(path.with_suffix(suffix))
-
-
-def write_progress(path, day, last_day):
-    temporary = path.with_suffix(".tmp")
-    try:
-        temporary.write_text(json.dumps({"day": day, "last_day": last_day}), encoding="utf-8")
-        temporary.replace(path)
-    except OSError as error:
-        print(f"Could not update dashboard progress: {error}", flush=True)
 
 
 def main():
@@ -287,11 +284,15 @@ def main():
     parser.add_argument('--beginning-day', type=int, default=BEGINNING_DAY)
     args = parser.parse_args()
     ending_day = ENDING_DAY
+    mode, ids = "daily", None
     model = args.model
     if args.settings:
         if not args.settings.is_file():
             parser.error('Settings file does not exist')
-        settings = load_settings(args.settings)
+        raw = json.loads(args.settings.read_text(encoding="utf-8"))
+        ids = raw.pop("encounter_ids", None)
+        settings = validate_settings(raw, require_model=False)
+        mode = settings["mode"]
         GAME_ID = settings['game_id']
         if model is None:
             model = settings['model']
@@ -305,27 +306,42 @@ def main():
         model = selected_model(model)
     except ValueError as error:
         parser.error(str(error))
+    if args.regenerate:
+        mode = "combat" if args.regenerate[0].startswith("combat-") else "daily"
+    progress.start(args.progress_file, mode)
     if not DATABASE.is_file():
         raise FileNotFoundError(f"Receiver database not found: {DATABASE}")
     # Snapshot the available records once; this script does not wait for live gameplay.
     with sqlite3.connect(DATABASE.resolve().as_uri() + "?mode=ro", uri=True) as db:
-        events = [json.loads(row[0]) for row in db.execute("SELECT payload FROM events ORDER BY rowid")]
+        events = [json.loads(row[0]) for row in db.execute(
+            "SELECT payload FROM events WHERE playthrough_id=? ORDER BY rowid", (GAME_ID,))]
     if args.regenerate:
         folder, day = args.regenerate
         path = regeneration_target(OUTPUT_DIRECTORY, GAME_ID, folder, int(day))
+        progress.page(int(day), int(day))
         regenerate_page(events, path, model=model)
         return
     checkpoints = {}
     session_id, timeline = game_timeline(events, GAME_ID, checkpoints=checkpoints)
     root = OUTPUT_DIRECTORY / GAME_ID
-    output = root / session_id if FORCE_GENERATE_NEW else continue_diary(root, checkpoints)
+    prefix = "combat-" if mode == "combat" else ""
+    encounters = None
+    if mode == "combat":
+        progress.stage("Finding battles")
+        encounters = {f["number"]: f for f in detect(timeline) if f["carried"]
+                      and args.beginning_day <= f["day"] <= (ending_day or float("inf"))
+                      and (ids is None or f["id"] in ids)}
+        if ids is not None and set(ids) != {f["id"] for f in encounters.values()}:
+            raise ValueError("The save changed. Refresh the encounter list before generating.")
+        if not encounters:
+            raise ValueError("No completed battles in the selected range.")
+    output = root / (prefix + session_id) if FORCE_GENERATE_NEW else continue_diary(root, checkpoints, prefix)
     print(f"Game {GAME_ID}, timeline {session_id}. Output: {output}", flush=True)
     book = ensure_book(timeline, output)
     #generate_prologue(book, output, model=model, url=OLLAMA_URL,
     #                  context_tokens=CONTEXT_TOKENS, output_tokens=OUTPUT_TOKENS)
-    report_progress = partial(write_progress, args.progress_file) if args.progress_file else None
     generate_days(timeline, output, args.beginning_day, ending_day, model=model,
-                  report_progress=report_progress, checkpoints=checkpoints)
+                  report_progress=progress.page, checkpoints=checkpoints, encounters=encounters)
 
 
 if __name__ == "__main__":

@@ -28,7 +28,17 @@ The LLM and the optional image generation runs locally. A GPU is needed with opt
 3. Ensure that the diary is picked up by someone.
 4. Choose an installed Ollama model under **Diary model**, then click **Generate** in the dashboard. Each run uses that model for all new text, including event cleanup, narrator backstories, and prompts for optional illustrations.
 
-Leave **Overwrite existing daily entries** unchecked to continue a diary after reloading a save. You can leave the start day at 1. Completed days stay unchanged even if you recorded more events later that day. If you load an earlier save, the generator keeps the original diary and carries only entries covered by that save into the new timeline.
+Leave **Overwrite existing entries in this mode** unchecked to continue a diary after reloading a save. You can leave the start day at 1. Completed days stay unchanged even if you recorded more events later that day. If you load an earlier save, the generator keeps the original diary and carries only entries covered by that save into the new timeline.
+
+### Combat Diary
+
+Completed encounters qualify with a recorded human death or a confirmed kidnapping. Colonists, visitors and enemies all count, including participants who die during the aftermath. Kidnappings require a game notification confirming who was taken. An attempted kidnapping, downing, animal death or unrelated death elsewhere on the map does not qualify.
+
+Choose **Combat Diary**, set the game and day range, then click **Find encounters**. Review the times and triggers, uncheck any fights you want to skip, and click **Save & generate**. The range filters by the day combat began. A battle can span several days, and one day can contain several battles. Battle numbers follow the full save history, so a selection can have gaps. Open **Diary** and choose the book marked **Combat Diary**. It shares the narrator's personality with the daily book and keeps its own story memory.
+
+The detector follows the latest save and its ancestors. It looks for raid notices and active fighting, including fights between visitors and hostiles. It ignores dormant threats, routine hunting and wildlife predation. A hunt that triggers animal revenge can become a battle. The entry can include up to three hours of relevant preparation and three hours of aftermath after the threat or related fire subsides.
+
+The recorder cannot always establish when an enemy left. Review entries marked **Estimated ending**. With no clear ending, the detector waits for six quiet game hours (24 for raids and manhunter packs) before estimating from the last activity. Ongoing fights are omitted until the aftermath is complete. Scan again after recording more gameplay. Encounters without a recorded diary carrier are disabled. Detection relies on recorded hostility and English notification labels, so some fights can be missed.
 
 To rewrite one entry, open **Diary** in the dashboard, select a day and click **Regenerate**. The saved model runs event cleanup again and rewrites the prose using the original title and story bits. The reader refreshes when the rewrite finishes. Other days and story memory stay unchanged. This works independently of the overwrite checkbox and does not run illustration generation. An illustration based on the old text stays on disk but the reader hides it when the text changes.
 

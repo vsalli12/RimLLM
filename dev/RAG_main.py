@@ -77,6 +77,12 @@ Return only plain prose with no JSON, headings, bullet points, labels, analysis,
     return content
 
 
+def clean_combat_log(event_log, forces, *, model=None, context_tokens=None):
+    from combat_prompts import CLEANUP
+    return LLM_Pass(forces + "\n\n" + add_context(event_log), CLEANUP,
+                    model=model, context_tokens=context_tokens)
+
+
 def generate_image_prompt(diary_entry, *, model=None):
     """Return a descriptive, style-free scene prompt for Z-Image Turbo."""
     system_prompt = """

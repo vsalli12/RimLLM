@@ -12,6 +12,7 @@ import requests
 from PIL import Image
 
 import RAG_main
+from generation_progress import progress
 
 COMFY_SERVER = "http://127.0.0.1:8188"
 WORKFLOW_PATH = Path(__file__).with_name("ZIT_scribble_generate.json")
@@ -97,6 +98,7 @@ def ensure_entry_scribble(entry_path, force=False, *, model=None):
 
     if not isinstance(image_prompt, str) or not image_prompt.strip():
         print(f"Creating image prompt for {entry_path.stem}...", flush=True)
+        progress.stage("Writing image prompt")
         image_prompt = RAG_main.generate_image_prompt(chronicle, model=model)
         print(image_prompt)
         if not image_prompt.strip():
@@ -106,6 +108,7 @@ def ensure_entry_scribble(entry_path, force=False, *, model=None):
         write_json(metadata_path, metadata)
     if force or not image_path.is_file():
         print(f"Generating scribble for {entry_path.stem}...", flush=True)
+        progress.stage("Drawing illustration")
         image_bytes = generate_scribble_image(image_prompt)
         temporary = image_path.with_suffix(".png.tmp")
         temporary.write_bytes(image_bytes)

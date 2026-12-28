@@ -28,7 +28,7 @@ class DashboardTests(unittest.TestCase):
     def test_validation(self):
         for bad in ({'game_id': '../escape'}, {'beginning_day': True},
                     {'ending_day': 1, 'beginning_day': 2}, {'model': ''},
-                    {'generate_scribbles': 'false'}, {'unknown': 1}):
+                    {'generate_scribbles': 'false'}, {'mode': 'unknown'}, {'unknown': 1}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 validate_settings(bad)
 
@@ -73,6 +73,19 @@ class DashboardTests(unittest.TestCase):
                             self.assertEqual(json.load(response), {'games': ['first-game', 'second-game']})
                     self.assertEqual(json.load(urlopen(base+'/api/settings')), DEFAULTS)
                     saved = {**DEFAULTS, 'game_id': 'game', 'model': 'saved-model'}
+                    with patch("main.combat.preview", return_value=[{"id": "raid", "actors": ["enemy"]}]):
+                        encounters = json.load(urlopen(base + "/api/encounters?game_id=game"))
+                        self.assertEqual(encounters, {"encounters": [{"id": "raid"}]})
+                    combat = {**saved, "mode": "combat"}
+                    with self.assertRaises(HTTPError) as error:
+                        post('/api/generate', combat)
+                    self.assertEqual(error.exception.code, 400)
+                    launch.return_value.poll.return_value = 0
+                    with patch("main.generation", None), post('/api/generate', {**combat, "encounter_ids": ["raid"]}) as response:
+                        self.assertEqual(response.status, 202)
+                    snapshot = json.loads((Path(folder) / "generation_settings.json").read_text())
+                    self.assertEqual(snapshot["encounter_ids"], ["raid"])
+                    launch.reset_mock()
                     with post('/api/settings', saved) as response:
                         self.assertEqual(json.load(response), saved)
                     self.assertEqual(load_settings(settings), saved)
@@ -98,6 +111,9 @@ class DashboardTests(unittest.TestCase):
                         launch.return_value.poll.return_value = 0
                         job = json.load(urlopen(base+'/api/generation'))
                         self.assertEqual(job, {'running': False, 'exit_code': 0})
+                        writing = {"tokens": 500, "tokens_per_second": 25.5}
+                        progress.write_text(json.dumps({"writing": writing}))
+                        self.assertEqual(json.load(urlopen(base+'/api/generation'))["writing"], writing)
                         launch.return_value.poll.return_value = None
                     with self.assertRaises(HTTPError) as error:
                         post('/api/generate', {})

@@ -78,14 +78,19 @@ def load_diaries():
                 entry = json.loads(path.read_text(encoding="utf-8"))
                 if type(entry.get("day")) is int and isinstance(entry.get("chronicle"), str):
                     page_title = entry.get("page_title")
+                    encounter = entry.get("encounter")
                     entries.append({"day": entry["day"], "text": entry["chronicle"],
+                                    "pawns": entry.get("pawns", []),
                                     "narrator_name": narrator_name(entry, path, book),
-                                    "kind": "prologue" if path.name == "prologue.json" else "day",
+                                    "kind": "battle" if encounter else "prologue" if path.name == "prologue.json" else "day",
+                                    **({"range": encounter["label"]} if encounter else {}),
                                     "page_title": page_title.strip() if isinstance(page_title, str) else "",
                                     "image_url": scribble_url(entry, folder)})
             except (OSError, ValueError, AttributeError):
                 continue  # A generation may still be writing this file.
         if entries:
+            if folder.name.startswith("combat-"):
+                title += " · Combat Diary"
             diaries.append({"game": folder.parent.name, "timeline": folder.name, "title": title,
                             "entries": sorted(entries, key=lambda entry: entry["day"]),
                             "updated": folder.stat().st_mtime})
@@ -160,7 +165,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/generation-icons.png":
             body = (DIRECTORY / "web/generation-icons.png").read_bytes()
             content_type = "image/png"
-        elif self.path in ("/theme.css", "/theme.js", "/web/theme.css", "/web/theme.js", "/generation-progress.js", "/narration.js"):
+        elif self.path in ("/theme.css", "/web/theme.css", "/generation-progress.js", "/narration.js"):
             asset = self.path.rsplit("/", 1)[-1]
             body = (DIRECTORY / "web" / asset).read_bytes()
             content_type = "text/css; charset=utf-8" if self.path.endswith('.css') else "text/javascript; charset=utf-8"

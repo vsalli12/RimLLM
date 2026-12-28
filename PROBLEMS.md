@@ -12,6 +12,8 @@ These observations come from reading the DeepSeek 4.1 Flash diary for [this play
 | [Day 35](#day-35--quest-offers) | Solved in the event text | Check whether the writer treats the offer as optional. |
 | [Trades](#trades) | Implemented for new trades | Verify a pawn purchase in game. |
 | [Day 25](#day-25--quest-acceptance) | Implemented for new acceptances | Verify a new acceptance in game. Old records lack the decision. |
+| [Days 87–88](#day-88) | Patient identified in the prompt | A feeding assignment does not establish that the patient ate. |
+| [Day 89](#day-89) | Off-map updates filtered and health summaries shortened | Check future prose for spurious returns after kidnapping. |
 
 These results cover the evidence supplied to the model. Existing diary entries have not been regenerated. Keep the original examples below when updating a status, and explain what was checked.
 
@@ -95,4 +97,17 @@ The day 18 records already contain a medical job targeting Arty, a surgical cut 
 
 
 ## Day 88
-"At three AM, I fed another simple meal to a patient and spoke with Steroid again." The patient was Steroid. The job event probably doesn't have the name attached.
+"At three AM, I fed another simple meal to a patient and spoke with Steroid again." The patient was Steroid. The related job event probably doesn't have the name attached.
+
+**Verified.** The quotation appears in Day 87. The recorder stored the meal in the first job target and the patient in the second. Replaying Day 87 produced “Rin started feeding a simple meal to Steroid” at 03:00. Day 88 also identifies Steroid as Rin's patient and Rin as Barr's patient.
+
+## Day 89
+- Around 16:00: Arty was DOWNED.
+- Around 16:00: Arty started an activity (idle while despawned).
+- Around 16:00: Arty was able to get up again. Still present: Peg leg on left leg, Removed on left femur, Removed on left tibia, Removed on left foot, Removed on left little toe, Removed on left fourth toe, Removed on left middle toe, Removed on left second toe, Removed on left big toe, Cut off on left thumb, Cut off on left pinky, Flu (major), Crack (knife blade) on left clavicle, Bruise (knife blade) on left shoulder, Cut (knife blade) on head, Cut (knife blade) on right eye, Cut (knife blade) on left ear, Blood loss (moderate), Bruise (knife blade) on torso, Bruise (knife blade) on right foot, Bruise (knife blade) on right leg, burn on neck, burn on right arm, burn on torso, Bruise (human fist) on neck, Crush (knife blade) on heart, burn on right leg.
+
+I think Arty is kidnapped at this point. Day 88 lists him kidnapped at 20:00. Seems that the game puts them into some weird state that still produces events. Also, that's a really long health context, we need to start compacting that.
+
+**Verified.** Both kidnapping notices remain in the Day 88 prompt. Later profiles placed Steroid and Arty off the map, unspawned and outside any caravan. The prompt builder skips their routine job and health updates while absent. Replaying Day 89 left only Rin and Barr in the active cast. The original database and diary pages are unchanged.
+
+**Health summaries.** Repeated wounds are grouped by affected body parts. A replacement limb makes the list of missing parts beneath it redundant. Rendering Arty's recovery record separately retained the peg leg, missing fingers, major flu, moderate blood loss and distinct clavicle and heart injuries. Replays also retained the Day 17 infection and Day 18 amputation.

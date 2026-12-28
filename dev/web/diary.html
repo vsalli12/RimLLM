@@ -5,20 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Diary &middot; RimLLM</title>
   <link rel="stylesheet" href="/theme.css">
-  <script src="/theme.js"></script>
 </head>
 <body class="reader">
   <header class="masthead">
     <div class="shell masthead-inner">
       <span class="wordmark">RimLLM</span>
       <h1>Diary</h1>
-      <div class="masthead-actions">
-        <nav class="site-nav" aria-label="Main">
-          <a href="/" id="generator-link">Generator</a>
-          <a href="/diary" id="diary-link" aria-current="page">Diary</a>
-        </nav>
-        <button type="button" class="quiet" id="theme-toggle">Day mode</button>
-      </div>
+      <nav class="site-nav" aria-label="Main">
+        <a href="/" id="generator-link">Generator</a>
+        <a href="/diary" id="diary-link" aria-current="page">Diary</a>
+      </nav>
     </div>
   </header>
   <main class="shell">
@@ -26,7 +22,7 @@
       <select id="diary" aria-label="Diary" disabled><option>Choose a diary</option></select>
       <button type="button" class="quiet" id="refresh">Refresh</button>
       <button type="button" class="quiet" id="regenerate" disabled
-              title="Rewrite this day’s prose and keep its title and story bits">Regenerate</button>
+              title="Rewrite this entry’s prose and keep its title and story bits">Regenerate</button>
       <input id="search" type="search" placeholder="Search this diary…" aria-label="Search this diary"
              aria-controls="matches" autocomplete="off" disabled>
     </div>
@@ -53,6 +49,7 @@
       <p class="feedback" id="status" role="status">Loading diary&hellip;</p>
       <article hidden>
         <h2 id="heading"></h2>
+        <div id="battle-range" hidden></div>
         <div id="text"></div>
         <p id="signature" hidden></p>
         <img id="scribble" hidden alt="">
@@ -73,30 +70,72 @@
   let diaries = [], page = 0;
   let busy = false, pending = null;
   const selected = () => diaries[Number(element('diary').value)];
-  const pageLabel = entry => entry.kind === 'prologue' ? 'Prologue' : `Day ${entry.day}${entry.page_title ? ': ' + entry.page_title : ''}`;
+  const pageLabel = entry => {
+    if (entry.kind === 'prologue') return 'Prologue';
+    const heading = entry.kind === 'battle' ? `Battle ${entry.day}` : `Day ${entry.day}`;
+    return heading + (entry.page_title ? ': ' + entry.page_title : '');
+  };
   const search = element('search');
   const results = element('search-results');
   const matches = element('matches');
   let pattern = null;
 
-  function highlight(node, text) {
+  const escapePattern = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  function highlight(node, text, entry, searchPattern = pattern) {
     node.replaceChildren();
-    let start = 0;
-    if (pattern) {
-      for (const match of text.matchAll(pattern)) {
-        const mark = document.createElement('mark');
-        mark.textContent = match[0];
-        node.append(text.slice(start, match.index), mark);
-        start = match.index + match[0].length;
+    const roles = new Map();
+    for (const pawn of entry?.pawns || []) {
+      const {name, alignment} = pawn;
+      if (!name || !['colonist', 'outsider', 'hostile'].includes(alignment)) continue;
+      // Shared names on opposing sides cannot be resolved from prose alone.
+      if (roles.has(name) && roles.get(name) !== alignment) roles.set(name, null);
+      else roles.set(name, alignment);
+    }
+    const names = [...roles.keys()].sort((a, b) => b.length - a.length).map(escapePattern);
+    const boundary = '[\\p{L}\\p{M}\\p{N}_-]';
+    const namePattern = names.length
+      ? new RegExp('(?<!' + boundary + ')(?:' + names.join('|') + ')(?!' + boundary + ')', 'gu')
+      : null;
+    // Match both on the original text so searches can cross a name boundary.
+    const hits = searchPattern ? [...text.matchAll(searchPattern)] : [];
+    let hit = 0, pos = 0;
+    function appendUntil(parent, end) {
+      while (pos < end) {
+        const match = hits[hit];
+        if (!match || pos < match.index) {
+          const stop = match ? Math.min(end, match.index) : end;
+          parent.append(text.slice(pos, stop));
+          pos = stop;
+        } else {
+          const mark = document.createElement('mark');
+          const stop = match.index + match[0].length;
+          mark.textContent = text.slice(pos, Math.min(end, stop));
+          parent.append(mark);
+          pos = Math.min(end, stop);
+          if (pos === stop) hit++;
+        }
       }
     }
-    node.append(text.slice(start));
+    if (namePattern) {
+      for (const match of text.matchAll(namePattern)) {
+        const role = roles.get(match[0]);
+        if (!role) continue;
+        appendUntil(node, match.index);
+        const span = document.createElement('span');
+        span.className = 'pawn-' + role;
+        span.title = role;
+        appendUntil(span, match.index + match[0].length);
+        node.append(span);
+      }
+    }
+    appendUntil(node, text.length);
   }
 
   function renderText() {
     const entry = selected()?.entries[page];
-    highlight(element('heading'), entry ? pageLabel(entry) : '');
-    highlight(element('text'), entry?.text || '');
+    highlight(element('heading'), entry ? pageLabel(entry) : '', entry);
+    highlight(element('text'), entry?.text || '', entry);
     matches.querySelector('[aria-current]')?.removeAttribute('aria-current');
     matches.querySelector(`[data-page="${page}"]`)?.setAttribute('aria-current', 'page');
   }
@@ -104,7 +143,7 @@
   function updateSearch() {
     const query = search.value.trim();
     // Escape the query so names and punctuation are matched literally.
-    pattern = query ? new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu') : null;
+    pattern = query ? new RegExp(escapePattern(query), 'giu') : null;
     matches.replaceChildren();
     results.hidden = !pattern || !selected();
     if (results.hidden) return;
@@ -121,13 +160,13 @@
       button.className = 'quiet';
       button.dataset.page = index;
       const label = document.createElement('strong');
-      highlight(label, title);
+      highlight(label, title, entry);
       const hits = document.createElement('span');
       hits.textContent = count === 1 ? '1 match' : `${count} matches`;
       const snippet = document.createElement('span');
       const start = Math.max(0, first - 48);
       const end = first < 0 ? 120 : first + query.length + 80;
-      highlight(snippet, (start ? '…' : '') + entry.text.slice(start, end) + (end < entry.text.length ? '…' : ''));
+      highlight(snippet, (start ? '…' : '') + entry.text.slice(start, end) + (end < entry.text.length ? '…' : ''), entry);
       button.append(label, hits, snippet);
       button.onclick = () => {
         page = index;
@@ -149,7 +188,10 @@
     const entry = entries[page];
     document.querySelector('article').hidden = !entry;
     renderText();
-    element('signature').textContent = entry?.narrator_name ? `— ${entry.narrator_name}` : '';
+    const range = element('battle-range');
+    range.textContent = entry?.kind === 'battle' ? entry.range || '' : '';
+    range.hidden = !range.textContent;
+    highlight(element('signature'), entry?.narrator_name ? '— ' + entry.narrator_name : '', entry, null);
     element('signature').hidden = !entry?.narrator_name;
     const scribble = element('scribble');
     scribble.hidden = true;
@@ -175,7 +217,7 @@
 
   regenerate.onclick = async () => {
     const diary = selected(), entry = diary.entries[page];
-    if (!confirm(`Regenerate day ${entry.day} of ${diary.title}? This replaces the prose and keeps the title and story bits.`)) return;
+    if (!confirm(`Regenerate ${pageLabel(entry)} of ${diary.title}? This replaces the prose and keeps the title and story bits.`)) return;
     const target = {game: diary.game, timeline: diary.timeline, day: entry.day};
     regenerate.disabled = true;
     element('status').textContent = '';
@@ -197,14 +239,15 @@
     busy = job.running;
     if (pending && !busy) {
       const target = pending;
+      const unit = target.timeline.startsWith('combat-') ? 'Battle' : 'Day';
       pending = null;
       if (!Object.keys(target).every(key => job.regeneration?.[key] === target[key])) {
         element('status').textContent = 'Could not verify regeneration. Refresh to check the diary.';
       } else if (job.exit_code === 0) {
         await refresh();
-        if (!element('status').textContent) element('status').textContent = `Day ${target.day} regenerated.`;
+        if (!element('status').textContent) element('status').textContent = `${unit} ${target.day} regenerated.`;
       } else {
-        element('status').textContent = `Could not regenerate day ${target.day}. Check the server console.`;
+        element('status').textContent = `Could not regenerate ${unit.toLowerCase()} ${target.day}. Check the server console.`;
       }
     }
     updateRegenerate();

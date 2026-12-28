@@ -72,7 +72,7 @@ def lineage(events, playthrough_id, session_id):
     return allowed
 
 
-def prior_story_bits(memory, events, playthrough_id, session_id, day):
+def prior_story_bits(memory, events, playthrough_id, session_id, day, *, combat=False):
     allowed = lineage(events, playthrough_id, session_id)
     lines = []
     for record in sorted(memory, key=lambda r: r["day"]):
@@ -84,7 +84,9 @@ def prior_story_bits(memory, events, playthrough_id, session_id, day):
         if source != session_id and (record.get("source_end_sequence") is None or record["source_end_sequence"] > allowed[source]):
             continue
         days_ago = day - record["day"]
-        if days_ago == 1:
+        if combat:
+            when = f"Earlier battle {record['day']}"
+        elif days_ago == 1:
             when = "Yesterday"
         else:
             number = {2: "Two", 3: "Three", 4: "Four", 5: "Five", 6: "Six",

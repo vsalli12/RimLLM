@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 
 from diary_settings import DEFAULTS
+from generation_progress import progress
 
 GPU_LAYERS_PATH = Path(__file__).with_name("ollama_gpu_layers.json")
 
@@ -33,7 +34,10 @@ def report_speed(payload):
     for label, key in (("prompt", "prompt_eval"), ("generation", "eval")):
         duration = payload.get(key + "_duration")
         count = payload.get(key + "_count")
-        if count and duration:
-            parts.append(f"{label} {count} tokens at {count * 1e9 / duration:.1f} tok/s")
+        if type(count) is int and count > 0 and isinstance(duration, (int, float)) and duration > 0:
+            speed = count * 1e9 / duration
+            parts.append(f"{label} {count} tokens at {speed:.1f} tok/s")
+            if key == "eval":
+                progress.output(count, speed)
     if parts:
         print("Ollama " + ", ".join(parts), flush=True)

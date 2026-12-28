@@ -102,6 +102,12 @@ English records); involved members are labeled `RAIDER`, unless current colony
 membership, prisoner status, or explicit non-hostility says otherwise. Other
 hostile pawns are labeled `HOSTILE`; outsiders are not assumed to be colonists.
 
+Daily and combat prompts keep recorded names for all sides. Generated entry
+JSON includes a `pawns` list of named humanlike participants with `pawn_id`,
+`name` and `alignment` (`colonist`, `hostile` or `outsider`). The reader colors
+whole names using that entry's roster. A disputed name shared across alignments
+stays uncolored. The prose, narration and plain text files contain no color markup.
+
 Raid letters, deaths, downings, ignition assignments, and grouped firefighting
 appear before routine activity. Injury callbacks collapse into short outcomes
 per victim, map and bout, including death callbacks that precede the final injury
