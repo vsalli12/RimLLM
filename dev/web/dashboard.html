@@ -161,8 +161,7 @@ scan.onclick = async () => {
       const row = document.createElement('label'), box = document.createElement('input');
       box.type = 'checkbox';
       box.value = fight.id;
-      box.disabled = !fight.carried;
-      box.checked = !box.disabled;
+      box.checked = true;
       const title = document.createElement('span'), times = document.createElement('small');
       title.textContent = `Battle ${fight.number} · ${fight.reason}`;
       const kidnapped = Object.values(fight.kidnappings);
@@ -170,7 +169,7 @@ scan.onclick = async () => {
         + (fight.human_deaths ? ` · ${fight.human_deaths} human death${fight.human_deaths === 1 ? '' : 's'}` : '')
         + (kidnapped.length ? ' · Kidnapped — ' + kidnapped.join(', ') : '')
         + (fight.uncertain ? ' · Estimated ending (' + fight.estimates.join(', ') + ')' : '')
-        + (!fight.carried ? ' · No diary carrier' : '');
+        + (!fight.carried ? ' · Neutral narrator' : '');
       title.append(times);
       row.append(box, title);
       battles.append(row);

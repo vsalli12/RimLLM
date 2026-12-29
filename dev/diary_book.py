@@ -15,6 +15,11 @@ def opening_context(events):
     # Match the protagonist selected by the daily entry builder.
     pawn_id = first_day[-1]['diary_carrier_id']
     anchor = next(e for e in first_day if e['diary_carrier_id'] == pawn_id)
+    # An automatic assignment can precede the very first profile in the snapshot.
+    initial_profile = next((e for e in events if e['type'] == 'pawn.profile'
+                            and e['data'].get('pawn_id') == pawn_id and e['game_day'] == day), None)
+    if initial_profile and initial_profile['sequence'] > anchor['sequence']:
+        anchor = initial_profile
     profile, scenario, maps = {}, {}, {}
     for event in sorted(events, key=lambda e: e['sequence']):
         if event['sequence'] > anchor['sequence']:

@@ -5,7 +5,7 @@ import sqlite3
 from contextlib import closing
 
 from story_memory import lineage
-from narrative_rules import plain
+from narrative_rules import plain, raid_faction
 
 HOUR = 2500
 DAY = 24 * HOUR
@@ -231,8 +231,9 @@ def detect_windows(events):
                                        reason=label, actors=actors, threats={animal}, faction="",
                                        raid=False, estimates=set()))
                 continue
-            if label == "Raid" or label.startswith("Raid:") or label == "Manhunter pack":
-                faction = label.partition(":")[2].strip()
+            faction = raid_faction(d)
+            if faction is not None or label == "Manhunter pack":
+                faction = faction or ""
                 # Profiles and letters can be emitted in either order on spawn.
                 arrivals = set()
                 for j in range(i - 1, -1, -1):
@@ -242,7 +243,7 @@ def detect_windows(events):
                     p = prior["data"]
                     if prior["type"] != "pawn.profile" or not p.get("hostile_to_player"):
                         continue
-                    if (faction and p.get("faction") == faction.split(":")[0]) or (
+                    if (faction and p.get("faction") == faction) or (
                             label == "Manhunter pack" and wild(p)):
                         if map_id is None:
                             map_id = p.get("map_id")
@@ -273,7 +274,7 @@ def detect_windows(events):
             if kind == "pawn.profile" and d.get("hostile_to_player") and not d.get("dead"):
                 faction = d.get("faction")
                 if (fight["raid"] and tick - events[fight["trigger"]]["tick"] <= HOUR
-                        and ((faction and fight["faction"].split(":")[0] == faction)
+                        and ((faction and fight["faction"] == faction)
                                       or (fight["reason"] == "Manhunter pack" and wild(d) and tick == fight["last"]))
                         and fight["map"] in (None, map_id)):
                     fight["map"] = map_id
@@ -415,6 +416,24 @@ def man_in_black_arrival(events, letter):
     return {**letter, "data": {**letter["data"], "text": text}}
 
 
+def restore_raid_start(events, saved):
+    """Recover a missed raid letter without changing the saved page's end or number."""
+    if not saved.get("reason", "").startswith("Engagement with "):
+        return saved
+    faction = saved["reason"].split(" / ")[0].removeprefix("Engagement with ")
+    for fight in detect_windows([e for e in events if e["tick"] <= saved["end"]]):
+        if (fight["map_id"] != saved["map_id"] or fight["start"] > saved["start"]
+                or (fight["end"] is not None and fight["end"] < saved["trigger_tick"])
+                or not set(saved["actors"]).issubset(fight["actors"])):
+            continue
+        letter = events[fight["start_sequence"] - 1]
+        if letter["type"] == "colony.letter" and raid_faction(letter["data"]) == faction:
+            return {**saved, **{key: fight[key] for key in
+                    ("id", "trigger_tick", "start", "start_sequence", "day", "reason", "actors")},
+                    "label": clock(fight["start"]) + " - " + clock(saved["end"])}
+    return saved
+
+
 def encounter_records(events, fight):
     """Keep local evidence, including rescue and fire response by noncombatants."""
     actors = set(fight["actors"])
@@ -437,7 +456,7 @@ def encounter_records(events, fight):
                 records.append(e)
                 continue
             if e["tick"] != fight["start"] and e["event_id"] != fight["id"] and not (
-                    label and label in fight["reason"]):
+                    label and plain(label) in fight["reason"]):
                 continue
         elif kind == "pawn.job_changed":
             if task == "Hunt":

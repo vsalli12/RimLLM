@@ -56,6 +56,7 @@ namespace RimLLM
         {
             if (!started)
             {
+                Current.Game.GetComponent<NotebookGameComponent>().Initialize();
                 EventDelivery.Start(Path.Combine(GenFilePaths.SaveDataFolderPath, "RimLLM", "outbox"));
                 string parentSession = sessionId;
                 string checkpoint = lastEventId;
@@ -64,7 +65,7 @@ namespace RimLLM
                 started = true;
                 Safely(r =>
                 {
-                    carrierId = Current.Game.GetComponent<NotebookGameComponent>()?.Carrier?.GetUniqueLoadID();
+                    carrierId = Current.Game.GetComponent<NotebookGameComponent>().Teller?.GetUniqueLoadID();
                     Emit("session.started", Object("parent_session_id", parentSession, "parent_event_id", checkpoint,
                         "scenario", ScenarioInfo()));
                     Snapshot("session.snapshot");
@@ -73,15 +74,6 @@ namespace RimLLM
             }
             Safely(r =>
             {
-                Pawn carrier = Current.Game.GetComponent<NotebookGameComponent>()?.Carrier;
-                string current = carrier?.GetUniqueLoadID();
-                if (current != carrierId)
-                {
-                    string previous = carrierId;
-                    carrierId = current;
-                    if (carrier != null) SendProfile(carrier);
-                    Emit("diary.owner_changed", Object("previous_carrier_id", previous, "new_carrier_id", current));
-                }
                 if (Find.TickManager.TicksGame % 60 == 0)
                 {
                     RefreshPawns();
@@ -101,6 +93,14 @@ namespace RimLLM
             while (EventDelivery.Notices.TryDequeue(out string notice)) Log.Warning("[RimLLM] " + notice);
         }
 
+        public void RecordTeller(Pawn teller)
+        {
+            string previous = carrierId;
+            carrierId = teller?.GetUniqueLoadID();
+            if (teller != null) SendProfile(teller);
+            Emit("diary.owner_changed", Object("previous_carrier_id", previous, "new_carrier_id", carrierId));
+        }
+
         public void Emit(string type, object data, Map map = null, object participants = null)
         {
             lastEventId = Guid.NewGuid().ToString("N");
@@ -108,12 +108,15 @@ namespace RimLLM
             EventDelivery.Enqueue(EventJson.Encode(Object("schema_version", 1, "event_id", lastEventId,
                 "playthrough_id", playthroughId, "session_id", sessionId, "sequence", ++sequence,
                 "tick", tick, "game_day", tick / 60000 + 1, "tick_of_day", tick % 60000,
-                "map_id", map?.uniqueID, "diary_carrier_id", Current.Game.GetComponent<NotebookGameComponent>()?.Carrier?.GetUniqueLoadID(), "type", type,
+                "map_id", map?.uniqueID, "diary_carrier_id", carrierId, "diary_teller_id", carrierId, "type", type,
                 "participants", participants ?? new object[0], "data", data)));
         }
 
         public void PawnEvent(string type, Pawn pawn, Pawn other = null, object details = null, string otherRole = "other")
         {
+            var role = Current.Game.GetComponent<NotebookGameComponent>();
+            if (otherRole == "attacker") role.NoteCombat(pawn, other);
+            if (type == "pawn.died") role.Lost(pawn, "died");
             if (!Visible(pawn)) return;
             SendProfile(pawn);
             var participants = new List<object> { Object("pawn_id", pawn.GetUniqueLoadID(), "role", "subject") };
@@ -162,6 +165,8 @@ namespace RimLLM
             if (known && previousId == currentId) return;
 
             object current = JobState(pawn);
+            if (pawn.CurJob?.def == JobDefOf.AttackMelee || pawn.CurJob?.def == JobDefOf.AttackStatic)
+                Current.Game.GetComponent<NotebookGameComponent>().NoteCombat(pawn, pawn.CurJob.targetA.Thing as Pawn);
             jobStates.TryGetValue(id, out object previous);
             SendProfile(pawn);
             Emit("pawn.job_changed", Object("pawn_id", id, "initial_observation", !known,

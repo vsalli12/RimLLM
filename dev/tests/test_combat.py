@@ -6,6 +6,8 @@ from unittest.mock import patch
 
 import host_frontend
 from combat import AFTERMATH, DAY, detect, detect_windows, encounter_records, game_timeline, preview
+from combat import restore_raid_start
+from narrative_rules import raid_faction
 from receiver import open_database
 from diary_settings import validate_settings
 from generate_chronicles import continue_diary, generate_days, regenerate_page
@@ -29,6 +31,33 @@ class CombatTests(unittest.TestCase):
     def profile(self, name, tick=1, hostile=False, location=0, **extra):
         self.add(tick, "pawn.profile", location=location, pawn_id=name, map_id=location, name=name,
                  hostile_to_player=hostile, **extra)
+
+    def test_modded_raid_and_siege_letters(self):
+        for title in ("Gravship raid", "Orbital SIEGE"):
+            with self.subTest(title=title):
+                self.events.clear()
+                self.profile("writer", is_colonist=True, species="human")
+                label = title + ": Pollution Band"
+                self.add(10, "colony.letter", label=label, letter_type="ThreatBig", location=None)
+                self.profile("enemy", 11, True, faction="Pollution Band", species="human")
+                self.add(15, "pawn.injured", subject="writer", attacker="enemy")
+                self.add(20, "pawn.died", subject="enemy", attacker="writer")
+                self.add(9000, "colony.daily_snapshot")
+                fight, = detect(self.events)
+                self.assertEqual((fight["start"], fight["reason"]), (10, label))
+                session, = build_document(self.events, encounter=fight)["sessions"]
+                self.assertIn("MAJOR EVENT: " + label, session["event_log"])
+                self.assertIn("Raiders (Pollution Band): 1", session["forces"])
+                self.assertIn("enemy [RAIDER]", session["event_log"])
+                old = dict(fight, start=15, start_sequence=4, trigger_tick=15,
+                           reason="Engagement with Pollution Band")
+                self.assertEqual(restore_raid_start(self.events, old), fight)
+
+    def test_raid_search_requires_whole_words_and_a_threat(self):
+        self.assertIsNone(raid_faction(dict(label="Gravship raid: Pirates", letter_type="NewQuest")))
+        self.assertIsNone(raid_faction(dict(label="Besieged by raiders", letter_type="ThreatBig")))
+        self.assertEqual(raid_faction(dict(label="Siege", letter_type="ThreatBig")), "")
+        self.assertEqual(raid_faction(dict(label="Raid: Pirates")), "Pirates")
 
     def test_timeline_orders_events_and_marks_each_midnight(self):
         self.add(29998, "pawn.injured", subject="writer")
@@ -142,8 +171,31 @@ class CombatTests(unittest.TestCase):
         fight, = detect(self.events)
         self.assertEqual((fight["end"], fight["human_deaths"]), (25, 2))
         self.assertIn(death, encounter_records(self.events, fight))
+        session, = build_document(self.events, encounter=fight)["sessions"]
+        self.assertEqual(session["narrator_name"], "")
+        self.assertIn("third-person", session["prompt"]["system"])
+        self.assertNotIn("I (the writer)", session["forces"])
+        self.assertNotIn("diary writer", session["prompt"]["user"])
         self.add(26, "colony.daily_snapshot")
         self.assertEqual(detect(self.events), [fight])
+
+    def test_legacy_battle_prefers_survivor_then_honors_manual_change(self):
+        for name in ("writer", "bystander", "fighter"):
+            self.profile(name, is_colonist=True, species="human")
+        self.profile("mech", hostile=True)
+        self.add(10, "pawn.injured", subject="fighter", attacker="mech")
+        self.add(20, "pawn.died", subject="writer", attacker="mech")
+        self.add(21, "pawn.downed", subject="mech", attacker="fighter")
+        change = self.add(22, "diary.owner_changed", location=None)
+        self.add(9000, "colony.daily_snapshot")
+        fight, = detect(self.events)
+        session, = build_document(self.events, encounter=fight)["sessions"]
+        self.assertEqual(session["narrator_name"], "fighter")
+        change.update(diary_teller_id="bystander", diary_carrier_id="bystander")
+        session, = build_document(self.events, encounter=fight, prose_only=True)["sessions"]
+        self.assertEqual(session["narrator_name"], "bystander")
+        self.assertIn("DEATH: writer", session["event_log"])
+        self.assertIn("You are bystander", session["prompt"]["user"])
 
     def test_missing_or_away_colonist_prevents_colony_loss(self):
         self.profile("writer", is_colonist=True, species="human")
@@ -199,6 +251,23 @@ class CombatTests(unittest.TestCase):
         self.assertIn("- MAJOR EVENT: Boo [RAIDER] started a fire at wind turbine.", log)
         self.assertIn("- Boo [RAIDER] picked up Rin.\n- Boo [RAIDER] put down Rin.", log)
         self.assertNotIn("kidnap", log)
+
+    def test_combat_cleanup_priority_preserves_supporting_evidence(self):
+        for tick, label in enumerate(("wind turbine", "wind turbine (57%)", "rice plant"), 1):
+            self.add(tick, "pawn.ignited", subject="Boo", details={"target_label": label})
+        self.add(4, "pawn.job_changed", pawn_id="Mie", current_job={"def": "BeatFire"})
+        for tick, pawn in ((5, "Mie"), (6, "Onesan")):
+            self.add(tick, "pawn.injured", subject=pawn, details={"part": "leg"},
+                     subject_state={"health": [{"def": "MissingBodyPart", "part": "leg"}]})
+        self.add(7, "pawn.died", subject="Mie")
+        names = {p: p for p in ("Boo", "Mie", "Onesan")}
+        log = combat_timeline([Event(e, names) for e in self.events])
+        self.assertEqual(log.count("started a fire"), 3)
+        self.assertEqual(log.count("MAJOR EVENT: Boo started a fire"), 2)
+        self.assertIn("- FIRE RESPONSE:", log)
+        self.assertIn("- Mie's leg was recorded missing", log)
+        self.assertIn("- MAJOR EVENT: Onesan's leg was recorded missing", log)
+        self.assertIn("- MAJOR EVENT: DEATH: Mie died", log)
 
     def test_long_raid_and_independent_maps(self):
         self.add(30, "colony.letter", location=None, label="Raid: Pirates")

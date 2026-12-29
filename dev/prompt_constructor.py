@@ -78,7 +78,7 @@ from generation_progress import progress
 from narrative_rules import (
     BACKGROUND_THOUGHTS, CASUAL_INTERACTIONS, MAX_CASUAL_CONVERSATIONS, MAX_ROUTINE_WORK,
     MERGE_JOBS, ROUTINE_JOBS, SKIPPED_JOBS, TRANSIENT_CONDITIONS, SKIPPED_INTERACTIONS,
-    display_label, format_letter, format_trade, plain, readable_identifier, readable_job,
+    display_label, format_letter, format_trade, plain, raid_faction, readable_identifier, readable_job,
 )
 import requests
 DAY = 1
@@ -129,9 +129,9 @@ Only people explicitly identified in today's actors or event records may partici
 
 Earlier story bits are fallible historical context, not today's events. Do not replay old visits, meals, raids, or injuries as new occurrences. Terminology definitions are reference material, not evidence of events, severity, motives, or people. Do not reproduce glossary explanations in the chronicle or story_bits. The writer's invented backstory may shape voice but cannot establish current buildings, possessions, or companions.
 
-The latest nonempty recorded Diary carrier is the writer of the entire entry. Write from that character's first-person perspective, using their supplied profile as creative guidance for voice, personality, priorities, biases, vocabulary, and emotional interpretation.
+The designated diary teller is the writer of the entire entry. Write from that character's first-person perspective, using their supplied profile as creative guidance for voice, personality, priorities, biases, vocabulary, and emotional interpretation.
 
-Refer to the Diary carrier as "I", "me", "my", etc., never as an outside third-person narrator. Other colonists should be described from the writer's personal perspective.
+Refer to the diary teller as "I", "me", "my", etc., never as an outside third-person narrator. Other colonists should be described from the writer's personal perspective.
 
 Only the writer knows their own private opinions. Describe others through their recorded words and actions. Do not infer how they feel about the writer or assume a feeling is mutual.
 
@@ -139,7 +139,7 @@ Getting up after being downed does not imply a cure. Only describe a medical rec
 
 Give greater attention to events the writer personally experienced, witnessed, or would strongly care about, while still covering important events affecting the colony as a whole. The writer may describe events they did not personally witness when those events are present in the records, but should not falsely imply that they witnessed them firsthand.
 
-Use only the latest nonempty recorded Diary carrier as the writer for the entire recorded session. Do not switch narrators.
+Use the same writer throughout, including events before they took over the diary. Do not switch narrators.
 
 Use the supplied time signatures sparingly in the finished prose.
 
@@ -149,7 +149,7 @@ Cover the recorded major events, especially raids, deaths and fires, before sele
 
 Select interesting moments and compress repetitive routine activity into natural prose. Connect interactions, relationships, memories, and emotional context where useful. This is one recorded session; do not fill unrecorded parts of the day with invented events. A session may represent only part of a day.
 
-The chronicle should read like a personal diary entry written by the carrier, not like a game log, report, omniscient summary, or description of game mechanics.
+The chronicle should read like a personal diary entry written by the teller. Avoid game logs, reports, omniscient summaries and descriptions of game mechanics.
 
 Do not describe game mechanics numerically in the chronicle.
 
@@ -651,10 +651,8 @@ def prepare_day(earlier, records, *, narrator_id=None, pawns=None):
         if kind == "pawn.died":
             deaths.add(subject_id(event))
             present.discard(subject_id(event))
-        if today and kind == "colony.letter":
-            label = plain(data.get("label", ""))
-            if label.startswith("Raid: "):
-                raid_factions.add(label[len("Raid: "):].strip())
+        if today and kind == "colony.letter" and (faction := raid_faction(data)):
+            raid_factions.add(faction)
         change = ""
         for state in event_states(event):
             sid = state.get("pawn_id")
@@ -873,11 +871,24 @@ def combat_timeline(events):
 
     rows, supporting = incident_rows(sorted(events, key=order), block_ticks=HOUR // 4)
     rows.extend((item, item, False, item.readable()) for item in supporting)
+    fatalities = {subject_id(item.event) for item in events if item.event["type"] == "pawn.died"}
+    fire_targets = set()
     blocks = []
     previous = None
     for item, _, required, text in sorted(rows, key=lambda row: order(row[0])):
         if not text:
             continue
+        # Preserve every record for cleanup, but flag each kind of fire only once.
+        kind = item.event["type"]
+        if kind == "pawn.ignited":
+            label = (item.data.get("details") or {}).get("target_label") or ""
+            target = re.sub(r"\s*\(\d+%\)$", "", plain(label)).casefold()
+            required = target not in fire_targets
+            fire_targets.add(target)
+        elif kind == "pawn.job_changed":
+            required = False
+        elif kind == "pawn.injured" and subject_id(item.event) in fatalities:
+            required = False
         # Game tick zero is noon. Floor to the hour after sorting.
         day, clock = divmod(item.time + DAY // 2, DAY)
         hour = clock // (HOUR)
@@ -1042,11 +1053,68 @@ def setting_context(earlier, records):
 
 
 
-def narrator_window(records):
-    """Choose the day's last carrier without discarding the day's context."""
-    carrier = next((e.get("diary_carrier_id") for e in reversed(records)
-                    if e.get("diary_carrier_id")), None)
-    return carrier, records if carrier else []
+def narrator_window(records, earlier=(), encounter=None):
+    """Resolve one voice at the end of the window, keeping the entire account."""
+    if not records:
+        return None, []
+    # A null role is intentional. Old notebooks also went null when dropped.
+    if "diary_teller_id" in records[-1]:
+        return records[-1]["diary_teller_id"], records
+    carrier = next((e["diary_carrier_id"] for e in reversed(records) if e.get("diary_carrier_id")), None)
+    if not carrier:
+        return None, records if encounter else []
+
+    # Legacy saves have no succession event. Reconstruct availability only from
+    # the selected branch up to this entry, never from a later diary page.
+    profiles, unavailable, absent = {}, set(), set()
+    for event in (*earlier, *records):
+        data, kind = event["data"], event["type"]
+        pawn = data.get("pawn_id") or subject_id(event)
+        if kind == "pawn.profile":
+            profiles[pawn] = data
+            if data.get("dead"):
+                unavailable.add(pawn)
+            elif data.get("spawned") or data.get("in_caravan"):
+                absent.discard(pawn)
+                if data.get("dead") is False:
+                    unavailable.discard(pawn)
+        elif kind == "pawn.died":
+            unavailable.add(pawn)
+        elif kind == "pawn.no_longer_observed":
+            absent.add(pawn)
+        elif kind == "pawn.observed":
+            absent.discard(pawn)
+        elif kind == "colony.letter":
+            match = re.fullmatch(r"(.+) kidnapped", plain(data.get("label") or "").strip(), re.I)
+            if match:
+                unavailable.update(key for key, p in profiles.items() if p.get("name") == match[1])
+    if carrier not in unavailable:
+        return carrier, records
+    actors = set((encounter or {}).get("actors", ()))
+    candidates = [key for key, p in profiles.items()
+                  if p.get("is_colonist") and key not in unavailable and not p.get("is_prisoner")
+                  and not p.get("is_slave") and (p.get("in_caravan") or
+                  (key not in absent and (p.get("spawned") is not False or p.get("map_id") is not None)))]
+    return next((key for key in candidates if key in actors), candidates[0] if candidates else None), records
+
+
+def neutral_prompt(combat, prose_only):
+    instructions = """Write a neutral third-person chronicle of this RimWorld colony. No pawn is narrating.
+Use names throughout. Never write as a participant, invent a survivor, or give the dead a voice.
+Treat the records as evidence. Preserve chronology, names, allegiances, deaths and confirmed outcomes.
+Distinguish attempts from outcomes, including rescues and kidnappings. Invent no dialogue, thoughts,
+causes or additional events. Earlier memories provide context only. Use natural prose without headings,
+clock times, game mechanics or event labels. Cover all major events."""
+    if combat:
+        instructions += """
+Begin with a short, separate paragraph naming the colonists involved and stating the count on each side.
+Identify enemies and visitors separately. Introduce later arrivals at the correct point in the story.
+Tell one continuous account across midnight, including the aftermath. Do not assume victory."""
+    if prose_only:
+        return instructions + '\nReturn only JSON with one string field "chronicle".'
+    return instructions + """
+Return only JSON with "page_title" (one to three words), "chronicle" (the finished prose), and
+"story_bits" (a list of brief factual strings with lasting significance, or [] if none qualify)."""
 
 
 def build_document(events, day=DAY, memory=None, backstory_cache=None, *, model=None, context_tokens=None,
@@ -1073,9 +1141,22 @@ def build_document(events, day=DAY, memory=None, backstory_cache=None, *, model=
                             and (e["sequence"] < encounter["start_sequence"] if encounter
                                  else e.get("game_day", day) < day)]
         earlier.sort(key=lambda e: (e.get("tick", 0), e["sequence"]))
-        diary.carrier_id, records = narrator_window(records)
-        if not records:
-            continue  # Uncarried events do not produce diary entries.
+        # Combat evidence is filtered by map and activity. The colony-wide role
+        # may change during an event omitted from that filtered log.
+        window = records
+        if encounter:
+            window = [e for e in events if e["playthrough_id"] == playthrough_id
+                      and e["session_id"] == session_id and e["sequence"] >= encounter["start_sequence"]
+                      and e["tick"] <= encounter["end"]]
+            window.sort(key=lambda e: e["sequence"])
+        diary.carrier_id, usable = narrator_window(window, earlier, encounter)
+        if not usable:
+            continue
+        if encounter and diary.carrier_id:
+            included = {e["sequence"] for e in records}
+            records.extend(e for e in window if e["type"] == "pawn.profile"
+                           and e["data"]["pawn_id"] == diary.carrier_id and e["sequence"] not in included)
+            records.sort(key=lambda e: e["sequence"])
         source_end_sequence = max(e["sequence"] for e in records)
         if encounter:
             source_end_sequence = next((e["sequence"] for e in events if e["tick"] > encounter["end"]),
@@ -1106,7 +1187,7 @@ def build_document(events, day=DAY, memory=None, backstory_cache=None, *, model=
             if personality:
                 writer_text += "\nPersonal history and personality (voice guidance):\n" + personality
         else:
-            writer_text = "No Diary carrier has yet been recorded. Write in a neutral voice."
+            writer_text = ""
         selected_events = select_events(daily_events, diary.carrier_id)
         actor_lines = []
         for pawn_id, description in cast:
@@ -1135,7 +1216,7 @@ def build_document(events, day=DAY, memory=None, backstory_cache=None, *, model=
                             "Do not infer additional kidnappings from job assignments or disappearances.")
         if encounter:
             event_log = combat_timeline(selected_events)
-            timing = "Each time heading covers one hour. Each NEXT DAY marks one midnight.\n\n"
+            timing = ""
         else:
             major, combat_notes, supporting = compact_incidents(selected_events)
             lines = merged_event_lines(supporting)
@@ -1144,13 +1225,15 @@ def build_document(events, day=DAY, memory=None, backstory_cache=None, *, model=
                 + ("\n\nCombat notes (brief supporting detail):\n" + "\n".join(combat_notes) if combat_notes else "")
                 + "\n\nOther events (select sparingly):\n" + ("\n".join(lines) or "None recorded."))
             timing = "Times are rounded to the nearest hour on a 24-hour clock, with elapsed hour zero displayed as 12:00 (noon).\n\n"
-        opening = (f"Combat diary, battle {day}. {encounter['label']}. Write one continuous account of the "
-                   "engagement and aftermath, even across day boundaries. Use the latest recorded carrier. "
+        opening = (f"Combat diary, battle {day}. Write one continuous account of the "
+                   "engagement and aftermath, even across day boundaries. Use the designated diary teller. "
                    f"Distinguish visitors' actions from your own. Do not assume a victory or a cause.\n\n{forces}\n\n"
                    if encounter else
-                   f"Day {day}. Use only the latest nonempty recorded Diary carrier as the writer for the entire day.\n")
-        prompt = (opening + timing +
-                  "The writer's background:\n" + writer_text + "\n\nThe actors:\n"
+                   f"Day {day}. Use the designated diary teller as the writer for the entire day.\n")
+        if not diary.carrier_id:
+            opening = (f"Battle {day}.\n\n{forces}\n\n" if encounter else f"Day {day}.\n")
+        background = "The writer's background:\n" + writer_text + "\n\n" if writer_text else ""
+        prompt = (opening + timing + background + "The actors:\n"
                   + "\n".join(actor_lines)
                   + ("\n\n" + setting if setting else "")
                   + "\n\n" + event_log
@@ -1169,7 +1252,10 @@ def build_document(events, day=DAY, memory=None, backstory_cache=None, *, model=
             system = PROSE_SYSTEM_PROMPT if prose_only else SYSTEM_PROMPT
             closing = ("\n\nNow write the diary entry, not a summary of these notes. Use up to 500 words of narrative prose in the chronicle field. For sparse records or partial days, write a short entry; never pad it with unrecorded actions or recycled history."
                        + ("" if prose_only else " Put only noteworthy facts from today's records in story_bits, without definitions or speculation."))
+        if not diary.carrier_id:
+            system = neutral_prompt(bool(encounter), prose_only)
         sessions.append({"playthrough_id": playthrough_id, "session_id": session_id,
+                         "narrator_id": diary.carrier_id,
                          "narrator_name": narrator, "pawns": pawns,
                          "source_end_sequence": source_end_sequence,
                          "event_count": source_event_count, "event_log": event_log,

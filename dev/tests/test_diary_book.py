@@ -23,6 +23,11 @@ def records():
 
 
 class BookTests(unittest.TestCase):
+    def test_initial_assignment_before_first_profile(self):
+        events = records()[:2]
+        events[0]['diary_carrier_id'] = 'a'
+        self.assertEqual(opening_context(events)['protagonist_name'], 'Engie')
+
     def test_opening_excludes_later_context(self):
         opening=opening_context(records())
         self.assertEqual(opening['protagonist_name'],'Engie')

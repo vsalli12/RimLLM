@@ -217,6 +217,17 @@ def format_trade(data):
     return f"Trade with {trader}: the colony " + " and ".join(actions) + "." if actions else ""
 
 
+def raid_faction(data):
+    """Return None for unrelated letters, or an empty string for an unnamed raid."""
+    label = plain(data.get("label") or "").strip()
+    title, _, faction = label.partition(":")
+    # Older recordings can lack a letter type. Keep vanilla Raid recognition.
+    if title.strip().casefold() == "raid" or (
+            data.get("letter_type") == "ThreatBig" and re.search(r"\b(?:raid|siege)\b", label, re.I)):
+        return faction.partition(":")[0].strip()
+    return None
+
+
 def format_letter(data):
     """Return one factual letter or an empty string for a player-only notification."""
     label = " ".join(plain(data.get("label") or "").split())

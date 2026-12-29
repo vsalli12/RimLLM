@@ -28,8 +28,10 @@ The Ollama models must be loaded onto RAM/VRAM to operate. Optimally it should f
 
 1. Start dev/main.py. This will start the local server to which RimWorld sends event data, and a dashboard.
 2. Load a colony with RimLLM mod enabled. Ingame, a notification will be displayed if the local server seems to be offline.
-3. Ensure that the diary is picked up by someone.
+3. RimLLM assigns a diary teller automatically. To change it, select a free colonist, open **Social** and click **Make diary teller**. Existing saves keep their diary holder when eligible and retire the old item.
 4. Choose an installed Ollama model under **Diary model**, then click **Generate** in the dashboard. Each run uses that model for all new text, including event cleanup, narrator backstories, and prompts for optional illustrations.
+
+The last teller assigned during a day or battle narrates the entire entry. Death or kidnapping triggers succession and a message in the upper left. Downed colonists and caravan members keep their assignment. If nobody is available, the entry uses neutral third-person prose. For older recordings, the generator can choose a surviving colonist when the recorded writer died or was kidnapped.
 
 Leave **Overwrite existing entries in this mode** unchecked to continue a diary after reloading a save. You can leave the start day at 1. Completed days stay unchanged even if you recorded more events later that day. If you load an earlier save, the generator keeps the original diary and carries only entries covered by that save into the new timeline.
 
@@ -41,7 +43,7 @@ Choose **Combat Diary**, set the game and day range, then click **Find encounter
 
 The detector follows the latest save and its ancestors. It looks for raid notices and active fighting, including fights between visitors and hostiles. It ignores dormant threats, routine hunting and wildlife predation. A hunt that triggers animal revenge can become a battle. The entry can include up to three hours of relevant preparation and three hours of aftermath after the threat or related fire subsides.
 
-The recorder cannot always establish when an enemy left. Review entries marked **Estimated ending**. With no clear ending, the detector waits for six quiet game hours (24 for raids and manhunter packs) before estimating from the last activity. Ongoing fights are omitted until the aftermath is complete. Scan again after recording more gameplay. Encounters without a recorded diary carrier are disabled. Detection relies on recorded hostility and English notification labels, so some fights can be missed.
+The recorder cannot always establish when an enemy left. Review entries marked **Estimated ending**. With no clear ending, the detector waits for six quiet game hours (24 for raids and manhunter packs) before estimating from the last activity. Ongoing fights are omitted until the aftermath is complete unless all known colonists die. Scan again after recording more gameplay. Battles without a recorded teller use neutral narration. Detection relies on recorded hostility and English notification labels, so some fights can be missed.
 
 To rewrite one entry, open **Diary** in the dashboard, select a day and click **Regenerate**. The saved model runs event cleanup again and rewrites the prose using the original title and story bits. The reader refreshes when the rewrite finishes. Other days and story memory stay unchanged. This works independently of the overwrite checkbox and does not run illustration generation. An illustration based on the old text stays on disk but the reader hides it when the text changes.
 

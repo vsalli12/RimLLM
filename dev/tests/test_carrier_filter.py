@@ -19,6 +19,34 @@ def event(seq, carrier, text='News', day=1, kind='colony.letter', data=None):
 
 
 class CarrierTests(unittest.TestCase):
+    def test_explicit_final_assignment_or_neutral_keeps_whole_day(self):
+        records = [event(1, 'a', 'FIRST'), event(2, 'a', kind='pawn.profile',
+                   data={'pawn_id': 'b', 'name': 'Oak', 'is_colonist': True}),
+                   event(3, 'b', 'SECOND')]
+        for item in records:
+            item['diary_teller_id'] = item['diary_carrier_id']
+        session, = build_document(records)['sessions']
+        self.assertEqual(session['narrator_name'], 'Oak')
+        self.assertIn('FIRST', session['event_log'])
+        records.append(dict(event(4, None, 'LAST'), diary_teller_id=None))
+        for rewrite in (False, True):
+            session, = build_document(records, prose_only=rewrite)['sessions']
+            self.assertEqual(session['narrator_name'], '')
+            self.assertIn('third-person', session['prompt']['system'])
+            self.assertNotIn('You are ', session['prompt']['user'])
+            self.assertIn('FIRST', session['event_log'])
+            self.assertIn('LAST', session['event_log'])
+
+    def test_old_kidnapping_and_death_choose_only_available_colonists(self):
+        records = [event(i, 'a', kind='pawn.profile', data={
+            'pawn_id': key, 'name': key, 'is_colonist': True, 'in_caravan': key == 'b'})
+            for i, key in enumerate(('a', 'b'), 1)]
+        records.append(event(3, None, kind='colony.letter', data={'label': 'a kidnapped'}))
+        self.assertEqual(narrator_window(records)[0], 'b')
+        death = event(4, None, kind='pawn.died')
+        death['participants'] = [{'role': 'subject', 'pawn_id': 'b'}]
+        self.assertEqual(narrator_window(records + [death])[0], None)
+
     def test_only_final_writer_opinion_is_in_social_log(self):
         profiles = [event(i, None, kind='pawn.profile', data={'pawn_id': key, 'name': name})
                     for i, (key, name) in enumerate([('a', 'Oak'), ('b', 'Ash'), ('c', 'Elm')], 1)]

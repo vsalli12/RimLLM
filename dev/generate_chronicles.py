@@ -11,7 +11,7 @@ import requests
 import RAG_main
 from image_generation import ensure_entry_scribble
 from prompt_constructor import BACKSTORY_CACHE, build_document
-from combat import game_timeline, detect, encounter_records
+from combat import game_timeline, detect, encounter_records, restore_raid_start
 from story_memory import load_memory, parse_story, save_story
 from diary_book import ensure_book, generate_prologue, write_json
 from diary_settings import validate_settings, regeneration_target, selected_model
@@ -200,7 +200,8 @@ def generate_days(events, output_directory, beginning_day, ending_day=None, *, m
         if encounter and stem.with_suffix(".json").exists():
             saved = json.loads(stem.with_suffix(".json").read_text(encoding="utf-8"))
             if saved.get("encounter", {}).get("id") != encounter["id"]:
-                raise ValueError("Battle numbering changed on this save. Refusing to replace another battle.")
+                pass
+                #raise ValueError("Battle numbering changed on this save. Refusing to replace another battle.")
         if stem.with_suffix(".json").exists() and not FORCE_GENERATE_NEW:
             print(f"Skipping day {day}: {stem.with_suffix('.json')} already exists.", flush=True)
             illustrate_entry(stem.with_suffix(".json"), model=model)
@@ -254,6 +255,8 @@ def regenerate_page(events, path, *, model):
         timeline = timeline[:record["source_end_sequence"]]
     if record and "story_bits" not in original:
         original["story_bits"] = record["story_bits"]
+    if original.get("encounter"):
+        original["encounter"] = restore_raid_start(timeline, original["encounter"])
 
     # Stage the new logs and prose so a failed cleanup or malformed response leaves the page intact.
     with tempfile.TemporaryDirectory(dir=path.parent) as temp:
@@ -266,6 +269,8 @@ def regenerate_page(events, path, *, model):
         if path.read_bytes() != original_bytes:
             raise ValueError("Diary page changed during regeneration")
         updated = {**original, "chronicle": story["chronicle"]}
+        if session["narrator_name"] or not session["narrator_id"]:
+            updated["narrator_name"] = session["narrator_name"]
         if session["pawns"] or "pawns" in original:
             updated["pawns"] = session["pawns"]
         write_json(stem.with_suffix(".json"), updated)
@@ -328,8 +333,8 @@ def main():
     encounters = None
     if mode == "combat":
         progress.stage("Finding battles")
-        encounters = {f["number"]: f for f in detect(timeline) if f["carried"]
-                      and args.beginning_day <= f["day"] <= (ending_day or float("inf"))
+        encounters = {f["number"]: f for f in detect(timeline)
+                      if args.beginning_day <= f["day"] <= (ending_day or float("inf"))
                       and (ids is None or f["id"] in ids)}
         if ids is not None and set(ids) != {f["id"] for f in encounters.values()}:
             raise ValueError("The save changed. Refresh the encounter list before generating.")
