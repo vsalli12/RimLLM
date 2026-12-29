@@ -5,6 +5,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from http.server import HTTPServer, ThreadingHTTPServer
@@ -33,6 +34,25 @@ regeneration = None
 PROGRESS_FILENAME = "generation_progress.json"
 
 
+class EventRate:
+    """Count newly committed events in the last second across all batches."""
+    def __init__(self):
+        self.batches = deque()
+        self.lock = threading.Lock()
+
+    def sample(self, count=0):
+        with self.lock:
+            now = time.monotonic()
+            while self.batches and self.batches[0][0] <= now - 1:
+                self.batches.popleft()
+            if count:
+                self.batches.append((now, count))
+            return sum(size for _, size in self.batches)
+
+
+event_rate = EventRate()
+
+
 def service_status(item):
     name, endpoint = item
     try:
@@ -53,6 +73,9 @@ def generation_status():
     with LOCK:
         code = generation.poll() if generation else None
         job = {"running": generation is not None and code is None, "exit_code": code}
+        rate = event_rate.sample()
+        if rate:
+            job["events_per_second"] = rate
         if regeneration is not None:
             job["regeneration"] = regeneration
         if job["running"] or code == 0:
@@ -264,7 +287,7 @@ def managed_receiver(port=8765, database=DIRECTORY / "events.sqlite3"):
     """Run the receiver in this process so it cannot outlive the dashboard."""
     db = open_database(database)
     try:
-        with HTTPServer(("127.0.0.1", port), make_handler(db)) as receiver:
+        with HTTPServer(("127.0.0.1", port), make_handler(db, event_rate.sample)) as receiver:
             thread = threading.Thread(target=receiver.serve_forever, daemon=True)
             thread.start()
             try:

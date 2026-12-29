@@ -46,9 +46,9 @@ class JobDescriptionTests(unittest.TestCase):
     def test_combat_fire_and_medical_assignments_are_humanized(self):
         for identifier, target, expected in (
                 ("AttackStatic", "cyclops", "Worm started attacking cyclops."),
-                ("Ignite", "wooden wall", "Worm started setting fire to wooden wall."),
+                ("Ignite", "wooden wall", ""),
                 ("TendPatient", "Cóxadarolán", "Worm started tending Cóxadarolán."),
-                ("Ignite", None, "Worm started setting fire.")):
+                ("Ignite", None, "")):
             with self.subTest(identifier=identifier, target=target):
                 item = job_event(identifier, target)
                 original = copy.deepcopy(item.event)
@@ -56,8 +56,9 @@ class JobDescriptionTests(unittest.TestCase):
                 self.assertEqual(item.event, original)
 
     def test_initial_observation_does_not_claim_a_job_start(self):
-        self.assertEqual(job_event("Ignite", "wooden door", True).readable(),
-                         "Worm was observed setting fire to wooden door.")
+        self.assertEqual(job_event("Ignite", "wooden door", True).readable(), "")
+        self.assertEqual(job_event("AttackStatic", "cyclops", True).readable(),
+                         "Worm was observed attacking cyclops.")
 
     def test_grouped_jobs_use_the_same_dictionary(self):
         lines = merged_event_lines([job_event("FinishFrame", "wooden wall"),
@@ -88,7 +89,7 @@ class JobDescriptionTests(unittest.TestCase):
                           participants=[])
         log = build_document(records)["sessions"][0]["event_log"]
         self.assertIn("Worm started attacking cyclops.", log)
-        self.assertIn("Worm started setting fire to wooden wall.", log)
+        self.assertNotIn("wooden wall", log)
         self.assertNotIn("Attack Static", log)
         self.assertNotIn("Ignite", log)
 

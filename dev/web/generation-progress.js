@@ -45,13 +45,16 @@ const refreshGeneration = (() => {
           clearResult = null;
         }, 5000);
       } else if (!clearResult) {
-        popup.textContent = '';
+        popup.classList.remove('finished');
+        const text = job.events_per_second
+          ? `Receiving events: ${job.events_per_second.toLocaleString()}/s` : '';
+        if (popup.textContent !== text) popup.textContent = text;
       }
       document.dispatchEvent(new CustomEvent('generationstatus', {detail: job}));
     } catch (error) {
       // Keep the last known progress until the next successful poll.
     } finally {
-      if (current === request) timer = setTimeout(refresh, running ? 1000 : 5000);
+      if (current === request) timer = setTimeout(refresh, running ? 1000 : 750);
     }
   }
 

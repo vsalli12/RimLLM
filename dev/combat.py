@@ -145,10 +145,13 @@ def detect_windows(events):
     hostile_since = {}
     attempts = {}
     last_tick = events[-1]["tick"] if events else 0
+    living_colonists = set()
+    last_colonist_death = None
 
-    def close(fight, pending=False):
+    def close(fight, pending=False, *, end=None):
         start = events[fight["start"]]
-        end = fight["last"] + AFTERMATH
+        if end is None:
+            end = fight["last"] + AFTERMATH
         trigger = events[fight["trigger"]]
         finished.append(dict(id=trigger["event_id"], trigger_tick=trigger["tick"],
                              day=trigger["game_day"], reason=fight["reason"], map_id=fight["map"],
@@ -159,8 +162,17 @@ def detect_windows(events):
                              actors=sorted(fight["actors"])))
         active.remove(fight)
 
+    def finish_colony_loss():
+        # Process the whole tick first, including a lethal opening hit or a new arrival.
+        if not living_colonists:
+            for fight in active.copy():
+                close(fight, end=last_colonist_death)
+
     for i, e in enumerate(events):
         tick, kind, d = e["tick"], e["type"], e["data"]
+        if last_colonist_death is not None and tick > last_colonist_death:
+            finish_colony_loss()
+            last_colonist_death = None
         map_id = e.get("map_id")
         for fight in active.copy():
             quiet = tick - fight["last"]
@@ -247,6 +259,10 @@ def detect_windows(events):
             previous_hits[subject] = (tick, attacker)
         if kind == "pawn.profile":
             profiles[subject] = d
+            # Keep absent colonists on the roster. A dead profile can precede
+            # pawn.died, so only the death record removes a known survivor.
+            if d.get("is_colonist") and not d.get("dead"):
+                living_colonists.add(subject)
             map_id = d.get("map_id", map_id)
             if d.get("hostile_to_player") and wild(d):
                 hostile_since[subject] = tick
@@ -274,6 +290,10 @@ def detect_windows(events):
                     if kind == "pawn.no_longer_observed":
                         fight["estimates"].add("lost sight of an opponent")
 
+        if kind == "pawn.died" and subject in living_colonists:
+            living_colonists.remove(subject)
+            if not living_colonists:
+                last_colonist_death = tick
         if kind not in ("pawn.job_changed", "pawn.injured", "pawn.died", "pawn.downed"):
             continue
         actors = {attacker, subject} - {None}
@@ -328,6 +348,8 @@ def detect_windows(events):
         if not (threat == subject and kind in ("pawn.died", "pawn.downed")) and not profiles[threat].get("dead"):
             fight["threats"].add(threat)
 
+    if last_colonist_death is not None:
+        finish_colony_loss()
     for fight in active.copy():
         close(fight, bool(fight["threats"]) or last_tick < fight["last"] + AFTERMATH)
     # A raid can begin before its first participant joins an already running fight.
@@ -372,6 +394,27 @@ def earlier_sightings(earlier, fight):
             ". Previous sightings do not establish continuous combat or presence.")
 
 
+def man_in_black_arrival(events, letter):
+    """The letter omits the name. Only infer it from a unique new colonist at this tick."""
+    tick = letter["tick"]
+    seen = set()
+    arrivals = {}
+    for event in events:
+        if event["tick"] > tick:
+            break
+        if event["type"] != "pawn.profile":
+            continue
+        profile = event["data"]
+        pawn = profile["pawn_id"]
+        if (event["tick"] == tick and pawn not in seen and profile.get("is_colonist")
+                and not profile.get("dead")):
+            arrivals[pawn] = profile.get("name")
+        seen.add(pawn)
+    name = next(iter(arrivals.values())) if len(arrivals) == 1 else None
+    text = f"{name} arrived." if name else "A mysterious stranger arrived."
+    return {**letter, "data": {**letter["data"], "text": text}}
+
+
 def encounter_records(events, fight):
     """Keep local evidence, including rescue and fire response by noncombatants."""
     actors = set(fight["actors"])
@@ -387,6 +430,9 @@ def encounter_records(events, fight):
         task = job.get("def", "")
         if kind == "colony.letter":
             label = d.get("label", "")
+            if plain(label).strip().casefold() == "man in black":
+                records.append(man_in_black_arrival(events, e))
+                continue
             if e["event_id"] in fight.get("kidnappings", {}):
                 records.append(e)
                 continue
@@ -396,10 +442,10 @@ def encounter_records(events, fight):
         elif kind == "pawn.job_changed":
             if task == "Hunt":
                 continue
-            if task not in ("BeatFire", "ExtinguishSelf", "ExtinguishFiresNearby", "Rescue", "TendPatient",
+            if task not in ("Kidnap", "BeatFire", "ExtinguishSelf", "ExtinguishFiresNearby", "Rescue", "TendPatient",
                             "Capture", "CarryDownedPawn", "FeedPatient", "DoctorTendTo"):
                 if d.get("pawn_id") not in actors or task not in ("Goto", "Wait_Combat", "AttackMelee",
-                                                                 "AttackStatic", "Flee", "Ignite"):
+                                                                 "AttackStatic", "Flee"):
                     continue
                 target = job.get("target_a") or {}
                 if target.get("kind") == "pawn" and target.get("thing_id") not in actors:
@@ -408,7 +454,8 @@ def encounter_records(events, fight):
                       "pawn.condition_changed", "pawn.mental_state_started", "pawn.faction_changed"):
             if parties(e)[1] not in actors:
                 continue
-        elif kind not in ("pawn.profile", "pawn.observed", "pawn.no_longer_observed",
+        elif kind not in ("pawn.picked_up", "pawn.dropped", "pawn.ignited",
+                          "pawn.profile", "pawn.observed", "pawn.no_longer_observed",
                           "session.snapshot", "colony.daily_snapshot", "diary.owner_changed", "map.environment"):
             continue
         records.append(e)

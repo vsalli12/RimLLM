@@ -413,6 +413,12 @@ class Event:
         kind = self.event["type"]
         roles = {p.get("role"): self.names.get(p.get("pawn_id"), "another pawn") for p in self.event.get("participants", [])}
         subject = roles.get("subject") or roles.get("worker") or self.names.get(self.data.get("pawn_id"), "A pawn")
+        if kind in {"pawn.picked_up", "pawn.dropped"}:
+            action = "picked up" if kind == "pawn.picked_up" else "put down"
+            return f"{subject} {action} {roles.get('carried', 'another pawn')}."
+        if kind == "pawn.ignited":
+            target = plain((self.data.get("details") or {}).get("target_label") or "")
+            return f"{subject} started a fire" + (f" at {target}" if target else "") + "."
         if kind == "pawn.job_changed":
             job = self.data.get("current_job")
             if not job:
@@ -423,6 +429,9 @@ class Event:
                 return ""
             target = job.get("target_a") or {}
             target_name = target.get("label")
+            if job.get("def") == "Kidnap":
+                victim = self.names.get(target.get("thing_id")) or plain(target_name or "someone")
+                return f"{subject} attempted to kidnap {victim}."
             if job.get("def") == "FeedPatient":
                 patient = job.get("target_b") or {}
                 name = self.names.get(patient.get("thing_id")) or patient.get("label")
@@ -668,6 +677,11 @@ def prepare_day(earlier, records, *, narrator_id=None, pawns=None):
         ids = {p.get("pawn_id") for p in event.get("participants", [])}
         if kind == "pawn.job_changed":
             job = data.get("current_job") or {}
+            # A hostile building attack job starts before the attacker reaches it.
+            if (job.get("def") in {"AttackMelee", "AttackStatic"}
+                    and (job.get("target_a") or {}).get("kind") == "thing"
+                    and actor_role(profiles.get(pawn_id, {}), raid_factions) in {"RAIDER", "HOSTILE"}):
+                continue
             for key in ("target_a", "target_b", "target_c"):
                 target = job.get(key) or {}
                 if target.get("kind") == "pawn" and target.get("thing_id"):
@@ -769,7 +783,7 @@ def incident_rows(events, *, block_ticks=None):
                 order.append(group)
                 groups[key] = group
             groups[key].append(item)
-        elif (kind in {"colony.letter", "quest.accepted", "trade.completed", "pawn.mental_state_started"} or job == "Ignite"
+        elif (kind in {"colony.letter", "quest.accepted", "trade.completed", "pawn.mental_state_started", "pawn.ignited"}
               or medical_job(item.data.get("current_job") or {})):
             order.append(item)
         else:
@@ -1121,7 +1135,7 @@ def build_document(events, day=DAY, memory=None, backstory_cache=None, *, model=
                             "Do not infer additional kidnappings from job assignments or disappearances.")
         if encounter:
             event_log = combat_timeline(selected_events)
-            timing = "Each time heading starts a 15-minute interval. Each NEXT DAY marks one midnight.\n\n"
+            timing = "Each time heading covers one hour. Each NEXT DAY marks one midnight.\n\n"
         else:
             major, combat_notes, supporting = compact_incidents(selected_events)
             lines = merged_event_lines(supporting)

@@ -82,7 +82,7 @@ def accept_batch(db, batch):
     return batch_id, received
 
 
-def make_handler(db):
+def make_handler(db, on_received=None):
     class Receiver(BaseHTTPRequestHandler):
         def reply(self, status, text):
             body = text.encode("utf-8")
@@ -113,8 +113,8 @@ def make_handler(db):
             except sqlite3.Error as error:
                 self.reply(500, f"Storage error: {error}")
                 return
-            #for event in events:
-            #    print(json.dumps(event, ensure_ascii=False), flush=True)
+            if events and on_received:
+                on_received(len(events))
             self.reply(200, batch_id)
 
         def log_message(self, format, *args):

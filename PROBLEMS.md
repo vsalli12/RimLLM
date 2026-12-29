@@ -14,6 +14,8 @@ These observations come from reading the DeepSeek 4.1 Flash diary for [this play
 | [Day 25](#day-25--quest-acceptance) | Implemented for new acceptances | Verify a new acceptance in game. Old records lack the decision. |
 | [Days 87–88](#day-88) | Patient identified in the prompt | A feeding assignment does not establish that the patient ate. |
 | [Day 89](#day-89) | Off-map updates filtered and health summaries shortened | Check future prose for spurious returns after kidnapping. |
+| [Fight 8](#fight-8) | Kidnapping attempts restored, pickup and drop recording added | Verify a pickup and drop in game. |
+| [Mie's battle 1](#battle-1-mies-story) | Hostile structure attack orders and ignition orders filtered | Verify a successful ignition in game. |
 
 These results cover the evidence supplied to the model. Existing diary entries have not been regenerated. Keep the original examples below when updating a status, and explain what was checked.
 
@@ -122,3 +124,18 @@ Kidnapping job starts do not produce an event, at least not recorded in the log.
 - Rin was able to get up again. Still present: Crack (revolver) on sternum, Bruise (revolver) on torso, burns on 5 body parts, cuts on 4 body parts.
 
 In the middle of this, one of the raiders picked up Rin. When Rin was able to get up again, he escaped the kidnapping attempt. Carried events are pretty interesting so they shouldn't be omitted if they are. However not major events either.
+
+**Verified.** Replaying Battle 8 restored three attempts in the raw log. Sammy targeted Arty, Squooik targeted Rin and Mushroom targeted Steroid. Only Arty and Steroid had confirmed kidnapping letters. The old records cannot establish when Rin was picked up or put down.
+
+**New recordings.** The mod records a pawn entering a carrier's hands and being placed back on the map. Tests show these as ordinary events in sequence. A pickup alone does not confirm a kidnapping.
+
+
+## Battle 1 Mies story
+
+"Flab and Mologg tore into our structures while Anarchist set fire to the wind turbine. Boo ignited a wall lamp, and Molub engaged the turbine in melee. "
+
+These are intents, they begin to do that. This happens when the raid starts. Only completed ignitions would be good to retain, not intents.
+
+**Verified.** Replaying Mie's first battle removed the three hostile structure attack orders and both ignition orders. The first recorded injuries still follow the raid announcement.
+
+**New recordings.** During a deliberate ignition the recorder checks whether the game actually created a fire at the target. A confirmed fire is a major event. This does not establish that the target was destroyed. Both mod versions built and the Harmony patches loaded against RimWorld 1.7. Live pickup, drop and ignition checks remain open.

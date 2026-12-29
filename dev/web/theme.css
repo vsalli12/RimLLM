@@ -315,6 +315,7 @@ textarea {
 .feedback:empty { margin: 0; }
 
 .generation-progress {
+  pointer-events: none;
   white-space: pre-line;
   display: flex;
   align-items: center;
@@ -403,7 +404,7 @@ textarea {
 #matches button > span { color: var(--muted); }
 #matches button > span:last-child { grid-column: 1 / -1; font: .9375rem/1.45 var(--sans); }
 .reader mark { color: inherit; background: #d7a23259; border-radius: .12em; }
-.reader .pawn-colonist { color: #c4c4c4; }
+.reader .pawn-colonist { color: #59725d; }
 .reader .pawn-hostile { color: #9c6260; }
 .reader .pawn-outsider { color: #6382a3; }
 

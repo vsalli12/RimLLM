@@ -9,7 +9,7 @@ from combat import AFTERMATH, DAY, detect, detect_windows, encounter_records, ga
 from receiver import open_database
 from diary_settings import validate_settings
 from generate_chronicles import continue_diary, generate_days, regenerate_page
-from prompt_constructor import build_document
+from prompt_constructor import Event, build_document, combat_timeline
 
 
 class CombatTests(unittest.TestCase):
@@ -29,6 +29,20 @@ class CombatTests(unittest.TestCase):
     def profile(self, name, tick=1, hostile=False, location=0, **extra):
         self.add(tick, "pawn.profile", location=location, pawn_id=name, map_id=location, name=name,
                  hostile_to_player=hostile, **extra)
+
+    def test_timeline_orders_events_and_marks_each_midnight(self):
+        self.add(29998, "pawn.injured", subject="writer")
+        self.add(29999, "pawn.downed", subject="writer")
+        self.add(30000, "colony.letter", label="First midnight")
+        self.add(90000, "colony.letter", label="Second midnight")
+        # build_document supplies elapsed ticks from the encounter's first game day.
+        log = combat_timeline([Event(dict(e, tick_of_day=e["tick"])) for e in reversed(self.events)])
+        self.assertEqual(log.count("--- NEXT DAY ---"), 2)
+        self.assertEqual(log.count("23h"), 1)
+        self.assertEqual(log.count("00h"), 2)
+        self.assertLess(log.index("injured"), log.index("MAJOR EVENT:"))
+        self.assertLess(log.index("DOWNED"), log.index("--- NEXT DAY ---"))
+        self.assertNotIn("Around", log)
 
     def test_combat_opening_is_required_for_new_entries_and_rewrites_only(self):
         self.profile("writer", is_colonist=True, species="human")
@@ -96,6 +110,51 @@ class CombatTests(unittest.TestCase):
         self.assertEqual((fight["start"], fight["end"]), (30, 35 + AFTERMATH))
         self.assertEqual(detect(self.events), [])
 
+    def test_man_in_black_is_a_major_arrival_with_a_unique_new_colonist(self):
+        self.profile("writer", is_colonist=True, species="human")
+        self.profile("mech", hostile=True)
+        self.add(10, "pawn.injured", subject="writer", attacker="mech")
+        self.profile("Kennedy", 12, is_colonist=True, species="human")
+        letter = self.add(12, "colony.letter", location=None, label="Man in black",
+                          letter_type="PositiveEvent", text="A mysterious man in black has arrived.")
+        self.add(15, "pawn.died", subject="writer", attacker="mech")
+        self.add(20000, "colony.daily_snapshot")
+        fight, = detect(self.events)
+        log = build_document(self.events, encounter=fight)["sessions"][0]["event_log"]
+        arrival = "MAJOR EVENT: Man in black: Kennedy arrived."
+        self.assertEqual(log.count(arrival), 1)
+        self.assertLess(log.index(arrival), log.index("DEATH:"))
+        self.assertNotIn("Kennedy", letter["data"]["text"])
+        self.events[3]["tick"] = 11
+        log = build_document(self.events, encounter=fight)["sessions"][0]["event_log"]
+        self.assertIn("MAJOR EVENT: Man in black: A mysterious stranger arrived.", log)
+
+    def test_last_colonist_death_closes_combat_without_aftermath(self):
+        self.profile("writer", is_colonist=True, species="human")
+        self.profile("mech", hostile=True)
+        self.add(10, "pawn.injured", subject="writer", attacker="mech")
+        self.profile("newcomer", 12, is_colonist=True, species="human")
+        self.add(15, "pawn.died", subject="writer", attacker="mech")
+        self.add(20, "pawn.downed", subject="newcomer", attacker="mech")
+        self.profile("newcomer", 25, is_colonist=True, species="human", dead=True)
+        self.assertEqual(detect(self.events), [])
+        death = self.add(25, "pawn.died", subject="newcomer")
+        fight, = detect(self.events)
+        self.assertEqual((fight["end"], fight["human_deaths"]), (25, 2))
+        self.assertIn(death, encounter_records(self.events, fight))
+        self.add(26, "colony.daily_snapshot")
+        self.assertEqual(detect(self.events), [fight])
+
+    def test_missing_or_away_colonist_prevents_colony_loss(self):
+        self.profile("writer", is_colonist=True, species="human")
+        self.profile("traveller", is_colonist=True, in_caravan=True, location=None)
+        self.profile("mech", hostile=True)
+        self.add(5, "pawn.no_longer_observed", pawn_id="traveller")
+        self.add(10, "pawn.died", subject="writer", attacker="mech")
+        self.add(11, "colony.letter", label="Game Over")
+        fight, = detect_windows(self.events)
+        self.assertTrue(fight["pending"])
+
     def test_only_confirmed_kidnappings_qualify(self):
         self.add(10, "colony.letter", label="Raid: Pirates")
         self.profile("raider", 11, True, faction="Pirates")
@@ -119,6 +178,27 @@ class CombatTests(unittest.TestCase):
         self.assertIn("Arty kidnapped", session["event_log"])
         self.assertIn("Steroid kidnapped", session["event_log"])
         self.assertNotIn("Rin kidnapped", session["event_log"])
+        self.assertIn("- raider [RAIDER] attempted to kidnap Rin.", session["event_log"])
+
+    def test_confirmed_carry_and_fire_events(self):
+        self.profile("Rin", is_colonist=True, species="human")
+        self.add(10, "colony.letter", label="Raid: Pirates")
+        self.profile("Boo", 11, True, faction="Pirates", species="human")
+        for task in ("AttackMelee", "AttackStatic", "Ignite"):
+            self.add(12, "pawn.job_changed", pawn_id="Boo", current_job={
+                "def": task, "target_a": {"kind": "thing", "label": "cooler"}})
+        self.add(13, "pawn.ignited", subject="Boo", details={"target_label": "wind turbine"})
+        for tick, kind in ((14, "pawn.picked_up"), (15, "pawn.dropped")):
+            event = self.add(tick, kind, subject="Boo")
+            event["participants"].append({"role": "carried", "pawn_id": "Rin"})
+        self.add(16, "pawn.died", subject="Boo", attacker="Rin")
+        self.add(9000, "colony.daily_snapshot")
+        fight, = detect(self.events)
+        log = build_document(self.events, encounter=fight)["sessions"][0]["event_log"]
+        self.assertNotIn("cooler", log)
+        self.assertIn("- MAJOR EVENT: Boo [RAIDER] started a fire at wind turbine.", log)
+        self.assertIn("- Boo [RAIDER] picked up Rin.\n- Boo [RAIDER] put down Rin.", log)
+        self.assertNotIn("kidnap", log)
 
     def test_long_raid_and_independent_maps(self):
         self.add(30, "colony.letter", location=None, label="Raid: Pirates")

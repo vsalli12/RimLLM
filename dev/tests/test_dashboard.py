@@ -15,6 +15,18 @@ from receiver import accept_batch, open_database
 
 
 class DashboardTests(unittest.TestCase):
+    def test_receiving_rate_expires_one_batch_at_a_time(self):
+        with patch.object(main, "event_rate", main.EventRate()), patch("main.time.monotonic") as clock:
+            clock.return_value = 10
+            main.event_rate.sample(20)
+            clock.return_value = 10.5
+            main.event_rate.sample(7)
+            self.assertEqual(main.generation_status()["events_per_second"], 27)
+            clock.return_value = 11
+            self.assertEqual(main.generation_status()["events_per_second"], 7)
+            clock.return_value = 11.5
+            self.assertNotIn("events_per_second", main.generation_status())
+
     def test_voicestudio_status(self):
         service = ('voicestudio', main.SERVICES['voicestudio'])
         with patch('main.narration.voice_api', return_value=b'{"status":"ok"}') as api:
