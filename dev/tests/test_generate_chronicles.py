@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch, Mock
 
+from RAG_main import add_context
 from generate_chronicles import continue_diary, game_timeline, generate_days, regenerate_page
 
 MODEL = "test-diary-model"
@@ -48,7 +49,7 @@ class GenerateChroniclesTests(unittest.TestCase):
                 self.assertIn(expected, prompt)
             self.assertNotIn("Future event.", prompt)
             self.assertEqual(json.loads(path.read_text()), {**original, "chronicle": "New prose."})
-            self.assertEqual(path.with_suffix(".txt").read_text(), "New prose.\n")
+            self.assertEqual((folder / "prose/day002.txt").read_text(), "New prose.\n")
             self.assertEqual((folder / "story_memory.json").read_text(), json.dumps(memory))
             self.assertEqual((folder / "day003.json").read_text(), "unchanged")
             save.assert_not_called()
@@ -124,7 +125,27 @@ class GenerateChroniclesTests(unittest.TestCase):
             entry = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(entry["pawns"], [{"pawn_id": "a", "name": "Shift", "alignment": "hostile"}])
             self.assertEqual(entry["chronicle"], text)
-            self.assertEqual(path.with_suffix(".txt").read_text(encoding="utf-8"), text + "\n")
+            self.assertEqual((path.parent / "prose/day001.txt").read_text(encoding="utf-8"), text + "\n")
+
+    def test_glossary_uses_only_cleaned_events_and_preserves_history(self):
+        with tempfile.TemporaryDirectory() as temp, patch("generate_chronicles.requests.post") as post:
+            folder = Path(temp)
+            glossary = folder / "glossary.json"
+            glossary.write_text(json.dumps({
+                "visitor": {"description": "Event definition."},
+                "mechanoid": {"description": "Memory definition."},
+                "diary": {"description": "Instruction definition."},
+            }))
+            self.rag.side_effect = lambda log: add_context(log, glossary)
+            post.return_value.json.return_value = {"message": {"content": json.dumps(
+                {"chronicle": "Entry.", "story_bits": ["A mechanoid attacked."]})}}
+            generate_days([event(1, 1), event(2, 2)], folder, 1, model=MODEL)
+            sent = post.call_args.kwargs["json"]["messages"][1]["content"]
+            self.assertEqual(sent.count("Event definition."), 1)
+            self.assertIn("Yesterday: A mechanoid attacked.", sent)
+            self.assertNotIn("Memory definition.", sent)
+            self.assertNotIn("Instruction definition.", sent)
+            self.assertNotIn("Event definition.", (folder / "events/day002.events.cleaned.txt").read_text())
 
     def test_stops_at_gap_and_passes_memory_to_next_day(self):
         reply = Mock()
@@ -147,19 +168,20 @@ class GenerateChroniclesTests(unittest.TestCase):
             self.assertNotIn(raw, sent)
             self.assertIn('CLEANED_MARKER', sent)
             self.assertIn("The writer's background", sent)
-            self.assertEqual((Path(folder) / 'day001.events.raw.txt').read_text(), raw)
-            self.assertIn('CLEANED_MARKER', (Path(folder) / 'day001.events.cleaned.txt').read_text())
+            self.assertEqual((Path(folder) / 'events/day001.events.raw.txt').read_text(), raw)
+            self.assertIn('CLEANED_MARKER', (Path(folder) / 'events/day001.events.cleaned.txt').read_text())
             self.assertEqual(self.rag.call_count, 2)
             for call in self.rag.call_args_list:
-                prompt = call.args[0]
-                self.assertIsInstance(prompt, str)
+                self.assertEqual(call.args, ('A visitor arrived. CLEANED_MARKER',))
+            for call in post.call_args_list:
+                prompt = call.kwargs["json"]["messages"][1]["content"]
                 self.assertIn('A visitor arrived.', prompt)
                 self.assertIn("Today's events (cleaned from recorded events)", prompt)
                 self.assertIn('never pad it with unrecorded actions', prompt)
             self.assertEqual(post.call_args.kwargs["json"]["format"], "json")
             self.assertIn("Yesterday: We welcomed a visitor.", post.call_args_list[1].kwargs["json"]["messages"][1]["content"])
-            self.assertEqual((Path(folder) / "day002.txt").read_text(), "Our diary.\n")
-            self.assertFalse((Path(folder) / "day004.txt").exists())
+            self.assertEqual((Path(folder) / "prose/day002.txt").read_text(), "Our diary.\n")
+            self.assertFalse((Path(folder) / "prose/day004.txt").exists())
 
     def test_reload_discards_future_and_combines_same_day(self):
         records = [event(1, 1), event(1, 2), event(2, 3),
@@ -222,7 +244,7 @@ class GenerateChroniclesTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, r"Day 1: invalid story response.*day001.response.txt"):
                 generate_days([event(1, 1), event(2, 2)], folder, 1, model=MODEL)
             self.assertEqual(post.call_count, 1)
-            self.assertEqual((Path(folder) / "day001.response.txt").read_text(), "Not JSON")
+            self.assertEqual((Path(folder) / "responses/day001.response.txt").read_text(), "Not JSON")
             self.assertFalse((Path(folder) / "story_memory.json").exists())
 
     def test_token_limit_preserves_partial_response_without_saving_story(self):
@@ -234,7 +256,7 @@ class GenerateChroniclesTests(unittest.TestCase):
                 generate_days([event(1, 1)], folder, 1, model=MODEL)
             options = post.call_args.kwargs['json']['options']
             self.assertGreater(options['num_ctx'], options['num_predict'])
-            self.assertTrue((Path(folder) / 'day001.response.txt').exists())
+            self.assertTrue((Path(folder) / 'responses/day001.response.txt').exists())
             self.assertFalse((Path(folder) / 'day001.json').exists())
             self.assertFalse((Path(folder) / 'story_memory.json').exists())
 

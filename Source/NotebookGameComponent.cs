@@ -111,7 +111,9 @@ namespace RimLLM
         {
             if (Current.ProgramState != ProgramState.Playing || !NotebookGameComponent.Eligible(pawn)) return;
             var role = Current.Game.GetComponent<NotebookGameComponent>();
-            Rect row = new Rect(rect.x + 10f, rect.y + 6f, rect.width - 20f, 30f);
+            // Leave the tab's upper-right corner free for the close button used by UI mods.
+            const float rightInset = 36f;
+            Rect row = new Rect(rect.x + 10f, rect.y + 6f, rect.width - 10f - rightInset, 30f);
             rect.yMin += 36f;
             if (role.Teller == pawn)
             {

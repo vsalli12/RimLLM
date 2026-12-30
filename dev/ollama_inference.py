@@ -1,5 +1,6 @@
 ﻿"""Send one generated session prompt to the local Ollama server."""
 import argparse
+from chronicle_files import PREVIEWS
 import json
 from pathlib import Path
 import requests
@@ -10,7 +11,7 @@ from story_memory import MEMORY_PATH, parse_story, save_story
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--prompt', type=Path, default=Path(__file__).with_name('day1_prompt.json'))
+    parser.add_argument('--prompt', type=Path, default=PREVIEWS / 'day1_prompt.json')
     parser.add_argument('--session', type=int, default=0, help='Zero-based session index; never combine reload histories')
     parser.add_argument('--model', help='Ollama model (defaults to the saved selection)')
     parser.add_argument('--memory', type=Path, default=MEMORY_PATH)
@@ -51,7 +52,7 @@ def main():
     content = payload['message']['content']
     print(content)
     try:
-        story = parse_story(content, day=data['day'])
+        story = parse_story(content, day=data['day'], allow_missing_bits=True)
     except (ValueError, TypeError) as error:
         print(f"Story memory was not changed: {error}")
         return

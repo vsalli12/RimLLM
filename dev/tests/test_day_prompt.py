@@ -1,11 +1,11 @@
 ﻿import unittest
-from build_day_prompt import build_document, Dialogue, Event, Pawn, select_events
+from prompt_constructor import build_document, Dialogue, Event, Pawn, select_events
 
 
 def event(seq, kind, data=None, session='a', carrier=None):
     return dict(event_id=f'{session}-{seq}', sequence=seq, tick=100 * seq,
                 game_day=1, tick_of_day=100 * seq, type=kind, data=data or {},
-                playthrough_id='colony', session_id=session, diary_carrier_id=carrier,
+                playthrough_id='colony', session_id=session, diary_carrier_id=carrier, diary_teller_id=carrier,
                 participants=[], map_id=0)
 
 
@@ -21,7 +21,7 @@ class PromptTests(unittest.TestCase):
         self.assertIn('Childhood: story writer', first)
         self.assertIn('Oaks started mining', first)
         self.assertNotIn('Oaks', second)
-        self.assertIn('No final Diary carrier', second)
+        self.assertIn('neutral third-person', doc['sessions'][1]['prompt']['system'])
 
     def test_social_opinions_are_directional_and_topic_is_preserved(self):
         e = event(1, 'social.interaction', dict(interaction='Chitchat', social_log_text='<b>Oaks</b> discussed food.', initiator_opinion=42, recipient_opinion=47))
@@ -54,8 +54,7 @@ class PromptTests(unittest.TestCase):
 
     def test_final_diary_drop_uses_neutral_voice(self):
         doc = build_document([event(1, 'diary.owner_changed', {'new_carrier_id': 'p'}), event(2, 'diary.owner_changed', {'new_carrier_id': None})])
-        text = doc['sessions'][0]['prompt']['user']
-        self.assertIn('No final Diary carrier', text)
+        self.assertIn('neutral third-person', doc['sessions'][0]['prompt']['system'])
 
 
 if __name__ == '__main__':

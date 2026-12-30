@@ -1,6 +1,6 @@
 import unittest
 
-from build_day_prompt import build_document
+from prompt_constructor import build_document
 from test_day_prompt import event
 
 
@@ -41,8 +41,8 @@ class IncidentTests(unittest.TestCase):
                    incident(4, 'pawn.injured', 'p', 'a', details={'injury': 'Gunshot', 'part': 'liver'})]
         text = prompt(records)
         self.assertIn('Victim — COLONIST; DEAD', text)
-        self.assertIn('DEATH: Victim was killed by Attacker (Bullet)', text)
-        self.assertEqual(text.count('Gunshot to liver'), 1)
+        self.assertIn('DEATH: Victim was killed by Attacker (bullet)', text)
+        self.assertEqual(text.count('gunshot to liver'), 1)
         self.assertNotIn('Victim was injured', text)
         self.assertEqual(build_document(records), build_document(records))
 
@@ -83,7 +83,7 @@ class IncidentTests(unittest.TestCase):
         records.append(incident(20, 'pawn.recovered_from_downing', 'p'))
         text = prompt(records)
         self.assertIn('Combat notes', text)
-        self.assertEqual(text.count('Scratch to arm'), 1)
+        self.assertEqual(text.count('scratch to arm'), 1)
         self.assertIn('was able to get up again', text)
 
     def test_fire_merges_across_hour_boundary_but_not_maps(self):
@@ -110,7 +110,7 @@ class IncidentTests(unittest.TestCase):
         text = prompt(records)
         self.assertEqual(text.count('Bonded animal died'), 1)
         self.assertIn('content -> unhappy', text)
-        self.assertIn('new health conditions: Infection on arm', text)
+        self.assertIn('new health conditions: infection on arm', text)
         self.assertNotIn('AlcoholHigh', text)
         self.assertNotIn('condition or relationship change', text)
 

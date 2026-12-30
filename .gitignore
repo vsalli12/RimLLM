@@ -9,8 +9,10 @@ __pycache__/
 *.sqlite3
 *.sqlite3-wal
 *.sqlite3-shm
-dev/day1_prompt.json
-dev/day1_prompt.txt
+dev/previews/
+dev/glossary_curated.original.json
+dev/glossary_decisions.json
+dev/glossary_*.json.tmp
 dev/day*_prompt.json
 dev/day*_prompt.txt
 dev/story_memory.json

@@ -59,6 +59,23 @@ The default VoiceStudio address is `http://127.0.0.1:3900`. If you customized it
 
 To free GPU memory before a new recording, the dashboard asks Ollama to unload the last model used for diary generation in this server session. This can add a model reload to your next diary run. New speech and diary generation run one at a time. Cached recordings can play during generation.
 
+## Inspect a generated prompt
+
+Open `dev/chronicles/<game>/<timeline>/prompts/`. A timeline starting with `combat-` numbers entries by battle. For example, `day008.prompt.txt` contains the final system and user messages for battle 8. The same filename prefix connects the stages of generation.
+
+| File in the book | Contents |
+| --- | --- |
+| `events/day008.raw_event_log.txt` | Recorded event JSON, one record per line |
+| `events/day008.events.raw.txt` | Selected events before model cleanup |
+| `events/day008.events.cleaned.txt` | Cleanup model output |
+| `prompts/day008.prompt.txt` | Writing prompt with memory and glossary context |
+| `responses/day008.response.txt` | Model reply before parsing |
+| `prose/day008.txt` | Published diary text |
+
+Page JSON, book metadata, story memory, images and audio stay at the book root. Prologues use the same text folders. Standalone previews from `python dev/prompt_constructor.py --day 1` go in `dev/previews/` and precede event cleanup and glossary enrichment.
+
+For older books, run `python dev/chronicle_files.py` from the repository root to preview the move. Add `--apply` to organize the files while generation is idle. Existing destinations are skipped and reported.
+
 ## Diary wording and event filters
 
 Edit [dev/narrative_rules.py](dev/narrative_rules.py) to change what reaches the diary. The Python generator applies these rules before event cleanup. They leave SQLite records, raw event logs and previously written entries intact. The next generation run picks up edits without rebuilding the mod.

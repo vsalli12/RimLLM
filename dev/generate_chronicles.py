@@ -3,7 +3,7 @@ import argparse
 from generation_progress import progress
 import json
 from pathlib import Path
-import shutil
+from chronicle_files import inherit_assets, transcript
 import sqlite3
 import tempfile
 
@@ -74,9 +74,7 @@ def continue_diary(root, checkpoints, prefix=""):
                     entry.get("session_id") == record["session_id"]
                     and entry.get("story_bits") == record.get("story_bits")):
                 continue
-            for asset in folder.glob(stem + ".*"):
-                if asset != path and asset.is_file() and not (output / asset.name).exists():
-                    shutil.copyfile(asset, output / asset.name)
+            inherit_assets(path, target)
             memory[day] = record
             inherited[target] = entry
     if inherited:
@@ -122,7 +120,7 @@ def draft_day(events, day, stem, memory_path, model, checkpoints, original=None,
     raw_log = session["event_log"]
     if not raw_log or prompt["user"].count(raw_log) != 1:
         raise ValueError(f"Day {day}: cannot locate a unique event-log section")
-    stem.with_suffix(".events.raw.txt").write_text(raw_log, encoding="utf-8")
+    transcript(stem, ".events.raw.txt", writing=True).write_text(raw_log, encoding="utf-8")
     progress.stage("Cleaning events")
     if encounter:
         cleaned_log = RAG_main.clean_combat_log(raw_log, session["forces"], model=model,
@@ -131,14 +129,15 @@ def draft_day(events, day, stem, memory_path, model, checkpoints, original=None,
         cleaned_log = RAG_main.clean_event_log(raw_log, model=model, context_tokens=CONTEXT_TOKENS)
     if not isinstance(cleaned_log, str) or not cleaned_log.strip():
         raise ValueError(f"Day {day}: event cleanup returned no text")
-    stem.with_suffix(".events.cleaned.txt").write_text(cleaned_log, encoding="utf-8")
-    heading = "Encounter and aftermath" if encounter else "Today's events"
-    prompt["user"] = prompt["user"].replace(
-        raw_log, heading + " (cleaned from recorded events):\n" + cleaned_log.strip(), 1)
+    transcript(stem, ".events.cleaned.txt", writing=True).write_text(cleaned_log, encoding="utf-8")
     progress.stage("Adding context")
-    enriched_prompt = RAG_main.add_context(prompt["user"])
+    # Only current events may trigger definitions, including during prose rewrites.
+    enriched_log = RAG_main.add_context(cleaned_log.strip())
+    heading = "Encounter and aftermath" if encounter else "Today's events"
+    enriched_prompt = prompt["user"].replace(
+        raw_log, heading + " (cleaned from recorded events):\n" + enriched_log, 1)
 
-    stem.with_suffix(".prompt.txt").write_text(
+    transcript(stem, ".prompt.txt", writing=True).write_text(
         prompt["system"] + "\n\n" + enriched_prompt + "\n", encoding="utf-8")
     unit = "battle" if encounter else "day"
     print(f"Generating {unit} {day} ({session['event_count']} recorded events)...", flush=True)
@@ -159,7 +158,7 @@ def draft_day(events, day, stem, memory_path, model, checkpoints, original=None,
     progress.stage("Saving entry")
     content = payload["message"]["content"]
     # Keep the model response even if it is malformed, then stop rather than skip a day.
-    stem.with_suffix(".response.txt").write_text(content, encoding="utf-8")
+    transcript(stem, ".response.txt", writing=True).write_text(content, encoding="utf-8")
     if payload.get('done_reason') == 'length':
         raise ValueError(
             f"Day {day}: Ollama reached its context or output token limit. "
@@ -167,11 +166,11 @@ def draft_day(events, day, stem, memory_path, model, checkpoints, original=None,
             "Partial response saved; story memory was not changed."
         )
     try:
-        story = parse_story(content, day=day, prose_only=original is not None)
+        story = parse_story(content, day=day, prose_only=original is not None, allow_missing_bits=True)
     except (ValueError, TypeError) as error:
         raise ValueError(
             f"Day {day}: invalid story response ({error}). "
-            f"Inspect {stem.with_suffix('.response.txt')}. Story memory was not changed."
+            f"Inspect {transcript(stem, '.response.txt')}. Story memory was not changed."
         ) from None
     return session, story
 
@@ -208,7 +207,7 @@ def generate_days(events, output_directory, beginning_day, ending_day=None, *, m
             continue
         day_events = encounter_records(events, encounter) if encounter else (
             e for e in events if e.get("game_day") == day)
-        stem.with_suffix(".raw_event_log.txt").write_text(
+        transcript(stem, ".raw_event_log.txt", writing=True).write_text(
             "\n".join(json.dumps(e, ensure_ascii=False) for e in day_events) + "\n",
             encoding="utf-8",
         )
@@ -224,9 +223,9 @@ def generate_days(events, output_directory, beginning_day, ending_day=None, *, m
                         "pawns": session["pawns"],
                         **({"encounter": encounter} if encounter else {})},
                        ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        stem.with_suffix(".txt").write_text(story["chronicle"] + "\n", encoding="utf-8")
+        transcript(stem, ".txt", writing=True).write_text(story["chronicle"] + "\n", encoding="utf-8")
         save_story(story, session, day, memory_path)
-        print(f"Saved {stem.with_suffix('.txt')}", flush=True)
+        print(f"Saved {transcript(stem, '.txt')}", flush=True)
         illustrate_entry(stem.with_suffix(".json"), model=model)
     if encounters is not None:
         return
@@ -274,9 +273,10 @@ def regenerate_page(events, path, *, model):
         if session["pawns"] or "pawns" in original:
             updated["pawns"] = session["pawns"]
         write_json(stem.with_suffix(".json"), updated)
-        stem.with_suffix(".txt").write_text(story["chronicle"] + "\n", encoding="utf-8")
-        for suffix in (".events.raw.txt", ".events.cleaned.txt", ".prompt.txt", ".response.txt", ".txt", ".json"):
-            stem.with_suffix(suffix).replace(path.with_suffix(suffix))
+        transcript(stem, ".txt", writing=True).write_text(story["chronicle"] + "\n", encoding="utf-8")
+        for suffix in (".events.raw.txt", ".events.cleaned.txt", ".prompt.txt", ".response.txt", ".txt"):
+            transcript(stem, suffix).replace(transcript(path, suffix, writing=True))
+        stem.with_suffix(".json").replace(path)
 
 
 def main():

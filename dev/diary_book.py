@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import requests
+from chronicle_files import transcript
 from narrator_personality import read_backstory
 from ollama_runtime import inference_options, report_speed
 
@@ -85,7 +86,7 @@ def generate_prologue(book, folder, *, model, url, context_tokens, output_tokens
         'scenario difficulty warnings. Write 150-300 words, shorter when context is sparse. '
         'Return a JSON object with one nonempty string field, chronicle. No other fields.')
     prompt = json.dumps(opening, ensure_ascii=False, indent=2)
-    path.with_suffix('.prompt.txt').write_text(system+'\n\n'+prompt+'\n', encoding='utf-8')
+    transcript(path, '.prompt.txt', writing=True).write_text(system+'\n\n'+prompt+'\n', encoding='utf-8')
     print('Generating prologue...', flush=True)
     response = requests.post(url, json={'model': model, 'messages': [
         {'role': 'system', 'content': system}, {'role': 'user', 'content': prompt}],
@@ -95,7 +96,7 @@ def generate_prologue(book, folder, *, model, url, context_tokens, output_tokens
     payload = response.json()
     report_speed(payload)
     content = payload['message']['content']
-    path.with_suffix('.response.txt').write_text(content, encoding='utf-8')
+    transcript(path, '.response.txt', writing=True).write_text(content, encoding='utf-8')
     if payload.get('done_reason') == 'length':
         raise ValueError('Prologue reached the token limit; response saved for inspection.')
     story = json.loads(content)
@@ -104,4 +105,4 @@ def generate_prologue(book, folder, *, model, url, context_tokens, output_tokens
     write_json(path, {'kind': 'prologue', 'day': 0, 'page_title': 'Prologue',
                      'chronicle': story['chronicle'], 'model': model,
                      'game_id': opening['game_id'], 'session_id': opening['session_id']})
-    path.with_suffix('.txt').write_text(story['chronicle']+'\n', encoding='utf-8')
+    transcript(path, '.txt', writing=True).write_text(story['chronicle']+'\n', encoding='utf-8')

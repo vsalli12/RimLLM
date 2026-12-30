@@ -11,7 +11,7 @@ def load_memory(path=MEMORY_PATH):
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
 
 
-def parse_story(content, day=None, *, prose_only=False):
+def parse_story(content, day=None, *, prose_only=False, allow_missing_bits=False):
     text = re.sub(r"<think>.*?</think>", "", content, flags=re.S).strip()
     if text.startswith("```"):
         text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text).strip()
@@ -29,12 +29,12 @@ def parse_story(content, day=None, *, prose_only=False):
             (f"Entry {day}" if day is not None else "Entry")
             if len(title.split()) > 5 else " ".join(title.split())
         )
+    if allow_missing_bits and "story_bits" not in story:
+        print(f"Day {day}: model omitted story_bits. Saving prose without memories.", flush=True)
+        story["story_bits"] = []
     bits = story.get("story_bits")
     if not isinstance(bits, list) or any(not isinstance(b, (str, dict)) for b in bits):
-        print("No story bits found; continuing with chronicle only")
-        bits = []
-        story["story_bits"] = bits
-        #raise ValueError("Response needs a story_bits list of strings or summary objects")
+        raise ValueError("Response needs a story_bits list of strings or summary objects")
     for bit in bits:
         if isinstance(bit, dict) and not isinstance(bit.get("summary"), str):
             raise ValueError("Each story-bit object needs a summary string")

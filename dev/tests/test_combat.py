@@ -377,9 +377,12 @@ class CombatTests(unittest.TestCase):
                           report_progress=lambda n, total: progress.append((n, total)))
             self.assertEqual(progress, [(1, 2), (2, 2)])
             self.assertFalse((root / "a").exists())
-            self.assertIn("Earlier battle 1: First", (folder / "day002.prompt.txt").read_text(encoding="utf-8"))
+            self.assertIn("Earlier battle 1: First", (folder / "prompts/day002.prompt.txt").read_text(encoding="utf-8"))
             before = (folder / "story_memory.json").read_bytes()
             regenerate_page(self.events, folder / "day002.json", model="test")
+            self.assertEqual(context.call_count, 3)
+            for lookup, cleanup in zip(context.call_args_list, clean.call_args_list):
+                self.assertEqual(lookup.args, (cleanup.args[0].strip(),))
             self.assertEqual(before, (folder / "story_memory.json").read_bytes())
             book, = host_frontend.load_diaries()
             self.assertIn("Combat Diary", book["title"])

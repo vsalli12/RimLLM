@@ -4,6 +4,7 @@ These observations come from reading the DeepSeek 4.1 Flash diary for [this play
 
 | Issue | Status | What remains |
 | --- | --- | --- |
+| [Story memory](#story-memory) | Proposed | Test a small rotating selection of story bits alongside lasting colony history. |
 | [Private opinions](#private-opinions) | Solved in the prompt | Check the prose for invented reciprocity. |
 | [Day 28](#day-28--the-writer-uses-their-own-name) | Mitigated | Check whether the writer still slips into third person. |
 | [Days 17–18](#days-1718--infection-and-amputation) | Solved for the recorded case in the prompt | Other surgical outcomes need their own evidence. |
@@ -18,6 +19,23 @@ These observations come from reading the DeepSeek 4.1 Flash diary for [this play
 | [Mie's battle 1](#battle-1-mies-story) | Hostile structure attack orders and ignition orders filtered | Verify a successful ignition in game. |
 
 These results cover the evidence supplied to the model. Existing diary entries have not been regenerated. Keep the original examples below when updating a status, and explain what was checked.
+
+## Story memory
+
+`prior_story_bits()` currently includes every eligible earlier bit. Over a long playthrough, a passing detail like a raider getting an infection keeps taking up space in every later prompt.
+
+**Proposal.** Keep two optional lists of factual strings in the entry JSON. Accept missing or empty lists without retrying. Keep all original memories on disk and limit only what goes into each prompt.
+
+- `story_bits` preserve continuity between entries. Save details worth recalling later. Skip routine injuries and temporary conditions unless they affect the colony.
+- `historical_moments` preserve turning points across the whole book. Suggested prompt wording follows.
+
+> Record only events that fundamentally changed day-to-day life in the colony. A colonist joining or dying sets the bar. Other events qualify when their lasting impact is comparable. Most entries should have no historical moments.
+
+This leaves room for a fire that destroys the colony’s winter food supply even if everyone survives. A confirmed kidnapping can qualify too. Preserve the outcome as recorded and leave the possibility of a return open.
+
+**Selection experiment.** Apply the existing playthrough and save ancestry checks first. Include all historical moments initially. Compare a random sample of up to 20 ordinary bits per entry with a mix of 10 recent bits, 5 older bits involving the narrator or current actors, and 5 random older bits. Avoid duplicates and leave unused slots empty. Seed sampling by playthrough, book and entry number so a rewrite with the same history gets the same selection.
+
+**Compaction experiment.** Every 20 entries or when the history exceeds a prompt budget, consider summarizing older historical moments into a short colony history. Keep recent moments verbatim. Keep summaries specific to the save branch and retain the source records so a summary can be rebuilt. Check that the summary preserves names, chronology and unresolved outcomes before relying on it.
 
 ## Private opinions
 

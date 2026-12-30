@@ -29,6 +29,14 @@
       <HintPath>$(GameAssembliesDir)\UnityEngine.CoreModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="UnityEngine.IMGUIModule" Condition="'$(RimWorldVersion)' == '1.6'">
+      <HintPath>$(GameAssembliesDir)\UnityEngine.IMGUIModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.TextRenderingModule" Condition="'$(RimWorldVersion)' == '1.6'">
+      <HintPath>$(GameAssembliesDir)\UnityEngine.TextRenderingModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="UnityStubs" Condition="'$(RimWorldVersion)' == '1.7'">
       <HintPath>$(GameAssembliesDir)\UnityStubs.dll</HintPath>
       <Private>false</Private>

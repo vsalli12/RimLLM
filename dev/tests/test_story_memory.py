@@ -39,6 +39,12 @@ class StoryMemoryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 parse_story(text)
 
+    def test_batch_fallback_only_accepts_omitted_bits(self):
+        story = parse_story('{"chronicle":"Entry"}', day=1, allow_missing_bits=True)
+        self.assertEqual(story["story_bits"], [])
+        with self.assertRaises(ValueError):
+            parse_story('{"chronicle":"Entry","story_bits":"broken"}', day=1, allow_missing_bits=True)
+
     def test_memory_only_from_earlier_days_and_own_playthrough(self):
         memory = [dict(playthrough_id="colony", session_id="a", day=1, story_bits=["Grief."]),
                   dict(playthrough_id="colony", session_id="a", day=2, story_bits=["Future."]),

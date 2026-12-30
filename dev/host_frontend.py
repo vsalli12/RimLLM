@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from diary_settings import page_path
 import narration
+from chronicle_files import transcript
 
 DIRECTORY = Path(__file__).resolve().parent
 PORT = 8766
@@ -54,7 +55,7 @@ def narrator_name(entry, path, book):
         return name.strip() if isinstance(name, str) else ""
     # Older entries saved the selected writer only in their generation prompt.
     try:
-        prompt = path.with_suffix(".prompt.txt").read_text(encoding="utf-8")
+        prompt = transcript(path, ".prompt.txt").read_text(encoding="utf-8")
     except (OSError, ValueError):
         return ""
     match = re.search(r"^The writer's background:\n([^\n]+?)(?: is a [^\n]*-year-old |; background unavailable\.)", prompt, re.MULTILINE)
